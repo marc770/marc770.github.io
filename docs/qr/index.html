@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#7f1020">
+  <title>Christmas QR code</title>
+  <meta name="description" content="Make a festive, scannable QR code that links to the game.">
+  <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="qr.css">
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <header class="top">
+    <a class="back" href="../">← Back to the game</a>
+    <h1>Christmas QR code</h1>
+    <p class="lede">A festive code that opens the game. Pick a look, check that it scans, then download or print it.</p>
+  </header>
+
+  <main class="layout">
+    <section class="preview-col" aria-label="Preview">
+      <div class="preview" id="preview" role="img" aria-label="QR code preview"></div>
+      <p class="status" id="status" role="status" aria-live="polite"></p>
+      <p class="details" id="details"></p>
+    </section>
+
+    <form class="controls" id="controls" autocomplete="off">
+      <fieldset>
+        <legend>Link</legend>
+        <div class="row">
+          <input id="url" name="url" type="url" inputmode="url" spellcheck="false" aria-describedby="url-hint" required>
+        </div>
+        <div class="row buttons">
+          <button type="button" id="use-main">Use the game's address</button>
+          <a id="open-link" class="button" href="../" target="_blank" rel="noopener">Open ↗</a>
+        </div>
+        <p class="hint" id="url-hint"></p>
+      </fieldset>
+
+      <fieldset>
+        <legend>Caption</legend>
+        <input id="caption" name="caption" type="text" maxlength="40" placeholder="No caption">
+        <div class="chips" id="caption-presets">
+          <button type="button" data-caption="Scan to play!">Scan to play!</button>
+          <button type="button" data-caption="God Jul!">God Jul!</button>
+          <button type="button" data-caption="Merry Christmas!">Merry Christmas!</button>
+          <button type="button" data-caption="">None</button>
+        </div>
+      </fieldset>
+
+      <fieldset>
+        <legend>Colours</legend>
+        <div class="choices swatches" id="theme"></div>
+      </fieldset>
+
+      <fieldset>
+        <legend>Centre picture</legend>
+        <div class="choices emblems" id="emblem"></div>
+        <p class="hint">A picture covers part of the code, so the code switches to the strongest error correction (level H), which can lose about 30% and still scan.</p>
+      </fieldset>
+
+      <fieldset>
+        <legend>Style</legend>
+        <div class="field"><span class="label" id="modules-label">Pattern</span><div class="choices segmented" id="modules" aria-labelledby="modules-label"></div></div>
+        <div class="field"><span class="label" id="eyes-label">Corners</span><div class="choices segmented" id="eyes" aria-labelledby="eyes-label"></div></div>
+        <div class="field"><span class="label" id="frame-label">Frame</span><div class="choices segmented" id="frame" aria-labelledby="frame-label"></div></div>
+        <label class="toggle"><input type="checkbox" id="snow" name="snow"> Snowflakes on the frame</label>
+      </fieldset>
+
+      <fieldset>
+        <legend>Save or print</legend>
+        <div class="row buttons">
+          <button type="button" class="primary" id="download-png">Download PNG</button>
+          <label class="inline">width
+            <select id="png-size">
+              <option value="1024">1024 px</option>
+              <option value="2048" selected>2048 px</option>
+            </select>
+          </label>
+        </div>
+        <div class="row buttons">
+          <button type="button" id="download-svg">Download SVG</button>
+          <button type="button" id="print">Print</button>
+          <label class="inline"><span class="visually-hidden">Copies</span>
+            <select id="print-count">
+              <option value="1">1 per page</option>
+              <option value="4">4 per page</option>
+              <option value="9">9 per page</option>
+            </select>
+          </label>
+        </div>
+        <ul class="tips">
+          <li>Scan it with your own phone before you print a lot of copies.</li>
+          <li>Print the code at least 3 cm wide. For scanning from further away, make it about a tenth of the distance (2 m → 20 cm).</li>
+          <li>SVG stays sharp at any size. Use it for big prints and print shops.</li>
+        </ul>
+      </fieldset>
+      <button type="button" class="reset" id="reset">Reset all choices</button>
+    </form>
+  </main>
+
+  <div id="print-sheet" aria-hidden="true"></div>
+</body>
+</html>

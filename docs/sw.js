@@ -1,1 +1,19 @@
-if(!self.define){let e,s={};const i=(i,n)=>(i=new URL(i+".js",n).href,s[i]||new Promise(s=>{if("document"in self){const e=document.createElement("script");e.src=i,e.onload=s,document.head.appendChild(e)}else e=i,importScripts(i),s()}).then(()=>{let e=s[i];if(!e)throw new Error(`Module ${i} didn’t register its module`);return e}));self.define=(n,r)=>{const o=e||("document"in self?document.currentScript.src:"")||location.href;if(s[o])return;let l={};const t=e=>i(e,o),d={module:{uri:o},exports:l,require:t};s[o]=Promise.all(n.map(e=>d[e]||t(e))).then(e=>(r(...e),l))}}define(["./workbox-8c29f6e4"],function(e){"use strict";self.skipWaiting(),e.clientsClaim(),e.precacheAndRoute([{url:"registerSW.js",revision:"1872c500de691dce40960bb85481de07"},{url:"index.html",revision:"1a96f899c266a40846109dd039d91a10"},{url:"app.html",revision:"255cd120b62e41ccee65b73680571cd7"},{url:"assets/klirr-DUZox93-.css",revision:null},{url:"assets/klirr-CoaLLF2q.js",revision:null},{url:"assets/index-scEvtoSd.js",revision:null},{url:"assets/index-ZOkOY9L_.css",revision:null},{url:"assets/app-LLvdYdFz.js",revision:null},{url:"icons/icon-192.png",revision:"316e393b2cfcd22fa6b946ea40e41673"},{url:"icons/icon-512.png",revision:"aaad28eb832a4e5df03d321fe0dd101d"},{url:"manifest.webmanifest",revision:"3bbb5c898d57d9eef023fbc2c8263122"}],{}),e.cleanupOutdatedCaches(),e.registerRoute(new e.NavigationRoute(e.createHandlerBoundToURL("index.html")))});
+// The site used to be an installable app (PWA) whose service worker was
+// registered at /sw.js and cached the old pages. Browsers that still have it
+// check this file for updates, get this version instead, and it removes
+// itself: caches are deleted, the worker unregisters, and open tabs reload
+// with the current site.
+//
+// Keep this file for a while (it costs nothing). If the game ever gets its own
+// service worker, register it at this same path so it replaces the old one.
+self.addEventListener('install', () => self.skipWaiting());
+
+self.addEventListener('activate', (event) => {
+  event.waitUntil((async () => {
+    const keys = await caches.keys();
+    await Promise.all(keys.map((key) => caches.delete(key)));
+    await self.registration.unregister();
+    const windows = await self.clients.matchAll({ type: 'window' });
+    for (const client of windows) client.navigate(client.url);
+  })());
+});

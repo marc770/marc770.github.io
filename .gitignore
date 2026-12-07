@@ -1,27 +1,6 @@
-# Logs
-logs
+.DS_Store
+node_modules/
 *.log
-npm-debug.log*
-yarn-debug.log*
-yarn-error.log*
-pnpm-debug.log*
-lerna-debug.log*
-
-.vite.config.js.un~
-dist
-node_modules
-dist-ssr
-*.local
-dev-dist/
-
-..gitignore.un~
-# Editor directories and files
 .vscode/*
 !.vscode/extensions.json
-.idea
-.DS_Store
-*.suo
-*.ntvs*
-*.njsproj
-*.sln
-*.sw?
+.idea/

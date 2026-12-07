@@ -1,16 +1,40 @@
 <!doctype html>
 <html lang="en">
-  <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self';" />
-    <title>Meny</title>
-    <script type="module" crossorigin src="/assets/index-scEvtoSd.js"></script>
-    <link rel="modulepreload" crossorigin href="/assets/klirr-CoaLLF2q.js">
-    <link rel="stylesheet" crossorigin href="/assets/klirr-DUZox93-.css">
-    <link rel="stylesheet" crossorigin href="/assets/index-ZOkOY9L_.css">
-  <link rel="manifest" href="/manifest.webmanifest"><script id="vite-plugin-pwa:register-sw" src="/registerSW.js"></script></head>
-  <body>
-    <div id="app"></div>
-  </body>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0d1117">
+  <title>Untitled game</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="css/game.css">
+  <script type="module" src="js/main.js"></script>
+</head>
+<body>
+  <main class="window" id="window">
+    <!-- The game draws here (see js/game.js). -->
+    <canvas id="game" tabindex="0" aria-label="Game area"></canvas>
+
+    <!-- UI overlay: put HUD, buttons and menus in these slots.
+         Taps pass through to the canvas, except on links, buttons and
+         anything with the data-interactive attribute. -->
+    <div class="ui" id="ui">
+      <div class="slot" data-slot="top-left">
+        <span class="title">Untitled game</span>
+      </div>
+      <div class="slot" data-slot="top-right">
+        <a class="qr-link" href="qr/" title="Make a Christmas QR code that links here">QR code</a>
+      </div>
+      <div class="slot" data-slot="center">
+        <div class="todo">
+          <p class="todo-heading"><span class="tag">TODO</span> implement game</p>
+          <p class="todo-note">Nothing to play yet.</p>
+        </div>
+      </div>
+      <div class="slot" data-slot="bottom-left"></div>
+      <div class="slot" data-slot="bottom-right">
+        <span class="debug" id="debug" aria-hidden="true"></span>
+      </div>
+    </div>
+  </main>
+</body>
 </html>

@@ -1,0 +1,116 @@
+:root {
+  --bg: #07090d;
+  --window: #0d1117;
+  --line: #263041;
+  --text: #c9d1d9;
+  --muted: #6e7a8a;
+  --accent: #f2c94c;
+  color-scheme: dark;
+}
+
+html, body {
+  margin: 0;
+  height: 100%;
+  background: var(--bg);
+  color: var(--text);
+  font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif;
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+
+/* The game window: full screen on phones, a framed window on big screens. */
+.window {
+  position: fixed;
+  inset: 0;
+  background: var(--window);
+  overflow: hidden;
+}
+
+@media (min-width: 720px) and (min-height: 560px) {
+  .window {
+    inset: auto;
+    top: 50%;
+    left: 50%;
+    width: min(92vw, 960px);
+    height: min(86vh, 600px);
+    transform: translate(-50%, -50%);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    box-shadow: 0 20px 60px rgb(0 0 0 / 0.5);
+  }
+}
+
+#game {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  outline: none;
+}
+
+/* --- UI overlay ----------------------------------------------------------- */
+
+.ui {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template: "top-left top-right" auto
+                 "center center" 1fr
+                 "bottom-left bottom-right" auto / 1fr 1fr;
+  gap: 8px;
+  padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right))
+           max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+  pointer-events: none; /* let taps reach the canvas… */
+}
+.ui a, .ui button, .ui input, .ui select, .ui [data-interactive] {
+  pointer-events: auto; /* …except on things you can use */
+}
+
+.slot { display: flex; gap: 8px; align-items: center; min-width: 0; white-space: nowrap; }
+[data-slot="top-left"] { grid-area: top-left; }
+[data-slot="top-right"] { grid-area: top-right; justify-content: flex-end; }
+[data-slot="center"] { grid-area: center; align-self: center; justify-content: center; }
+[data-slot="bottom-left"] { grid-area: bottom-left; }
+[data-slot="bottom-right"] { grid-area: bottom-right; justify-content: flex-end; }
+
+.title { font-weight: 600; color: var(--muted); }
+
+.qr-link {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  text-decoration: none;
+  padding: 5px 9px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+}
+.qr-link:hover, .qr-link:focus-visible { color: var(--text); border-color: var(--muted); }
+.qr-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.todo {
+  text-align: center;
+  padding: 18px 26px;
+  border: 1px dashed var(--line);
+  border-radius: 10px;
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+.todo-heading { margin: 0; font-size: 18px; color: var(--text); }
+.todo-note { margin: 6px 0 0; color: var(--muted); font-size: 13px; }
+.tag {
+  color: #0d1117;
+  background: var(--accent);
+  border-radius: 4px;
+  padding: 1px 6px;
+  font-weight: 700;
+}
+
+.debug {
+  font: 11px ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  color: var(--muted);
+  opacity: 0.7;
+}
