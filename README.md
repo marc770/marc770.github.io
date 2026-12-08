@@ -35,7 +35,7 @@ docs/
   qr/                 helper page: makes a Christmas QR code that links to the game
   lib/qrcode.js       QR code encoder (no dependencies)
   lib/vendor/         jsQR, used by the helper page to check that codes scan
-  sw.js               removes the old site's service worker (see below)
+  sw.js               makes visits use the latest files (see below)
   favicon.svg
 ```
 
@@ -89,8 +89,16 @@ the tag **`klirr-final`**:
 git checkout klirr-final   # look around; `git checkout main` to come back
 ```
 
-That site was an installable app with a service worker at `/sw.js` that cached
-its pages. The new `docs/sw.js` replaces that worker in browsers that still
-have it: it deletes the old caches, unregisters itself and reloads the page.
-Keep the file. If the game ever needs its own service worker, register it at
-`/sw.js` too, so it takes over from the old one.
+## Fresh files after a deploy
+
+GitHub Pages lets browsers reuse files for 10 minutes, so right after a deploy
+a visitor could see the old version, or new HTML with old CSS and JS.
+`docs/sw.js` is a small service worker, registered by `js/main.js`, that asks
+the server for every file again on each visit. Unchanged files only cost a
+quick "not modified" answer. The first visit after this was added can still be
+stale once; after that, the next visit or reload shows the latest deploy.
+
+The old site was an installable app with its own service worker at `/sw.js`
+that kept its pages in a cache. The new `sw.js` replaces it in browsers that
+still have it, deletes the old caches and reloads the page. Keep the file at
+that path.

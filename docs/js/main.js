@@ -16,6 +16,9 @@ if (vv) {
   fit();
 }
 
+// Always load the latest files after a deploy (see sw.js).
+navigator.serviceWorker?.register(new URL('../sw.js', import.meta.url)).catch(() => {});
+
 const screen = createScreen(document.getElementById('game'));
 const quiz = createQuiz({ questions: await loadQuestions() });
 

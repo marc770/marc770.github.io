@@ -1,19 +1,40 @@
-// The site used to be an installable app (PWA) whose service worker was
-// registered at /sw.js and cached the old pages. Browsers that still have it
-// check this file for updates, get this version instead, and it removes
-// itself: caches are deleted, the worker unregisters, and open tabs reload
-// with the current site.
+// Makes every visit use the latest files.
 //
-// Keep this file for a while (it costs nothing). If the game ever gets its own
-// service worker, register it at this same path so it replaces the old one.
+// GitHub Pages tells browsers they may reuse files for 10 minutes, so right
+// after a deploy people could see the old version, or new HTML with old
+// CSS/JS. This worker asks the server for every file again ("no-cache") and
+// tells the browser not to reuse its own copies. Unchanged files only cost a
+// quick "not modified" answer from the server, so it stays fast.
+//
+// It also cleans up after the old site, which was an installable app whose
+// service worker (also /sw.js) kept its pages in a cache.
 self.addEventListener('install', () => self.skipWaiting());
 
 self.addEventListener('activate', (event) => {
   event.waitUntil((async () => {
-    const keys = await caches.keys();
-    await Promise.all(keys.map((key) => caches.delete(key)));
-    await self.registration.unregister();
-    const windows = await self.clients.matchAll({ type: 'window' });
-    for (const client of windows) client.navigate(client.url);
+    const oldCaches = await caches.keys();
+    await Promise.all(oldCaches.map((key) => caches.delete(key)));
+    await self.clients.claim();
+    // Pages that came from the old app's cache: reload them with the real site.
+    if (oldCaches.length) {
+      for (const client of await self.clients.matchAll({ type: 'window' })) client.navigate(client.url);
+    }
   })());
 });
+
+self.addEventListener('fetch', (event) => {
+  const { request } = event;
+  if (request.method !== 'GET' || new URL(request.url).origin !== self.location.origin) return;
+  event.respondWith(fresh(request));
+});
+
+async function fresh(request) {
+  const response = await fetch(request, { cache: 'no-cache' });
+  // Redirects and the like pass through untouched.
+  if (response.type !== 'basic' || response.redirected || !response.ok) return response;
+  // Replace "reuse for 10 minutes" with "check again", so the browser's
+  // in-memory copies don't outlive a deploy either.
+  const headers = new Headers(response.headers);
+  headers.set('Cache-Control', 'no-cache');
+  return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
+}
