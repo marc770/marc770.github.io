@@ -2,8 +2,9 @@
  * Records every finished question and sums it up. The history is saved in
  * localStorage, so all-time stats survive reloads.
  *
- * An entry: { at, topic, q, a, result: 'correct'|'skipped'|'timeout', seconds, tries, hints }
+ * An entry: { at, topic, q, a, result: 'correct'|'skipped'|'timeout', seconds, tries, close, hints }
  *   seconds: time used on the question; tries: wrong guesses before the end;
+ *   close: how many of those were one letter off;
  *   hints: letters of the answer shown before the end.
  */
 const KEY = 'quiz:history:v1';
@@ -46,6 +47,7 @@ function summarize(list) {
     skipped: list.filter((e) => e.result === 'skipped').length,
     timeout: list.filter((e) => e.result === 'timeout').length,
     wrongTries: list.reduce((n, e) => n + e.tries, 0),
+    closeTries: list.reduce((n, e) => n + (e.close ?? 0), 0),
     hints: list.reduce((n, e) => n + (e.hints ?? 0), 0),
     accuracy: list.length ? correct.length / list.length : null,
     avgSeconds: times.length ? times.reduce((a, b) => a + b, 0) / times.length : null,
@@ -89,6 +91,7 @@ export function renderStats(container, { session, allTime, topics }) {
     ['Skipped', session.skipped, allTime.skipped],
     ["Time's up", session.timeout, allTime.timeout],
     ['Wrong guesses', session.wrongTries, allTime.wrongTries],
+    ['Close guesses (one letter off)', session.closeTries, allTime.closeTries],
     ['Letters revealed', session.hints, allTime.hints],
     ['Average time when correct', secs(session.avgSeconds), secs(allTime.avgSeconds)],
     ['Fastest correct answer', secs(session.fastest), secs(allTime.fastest)],

@@ -60,6 +60,25 @@ export function isCorrect(guess, question) {
   return g !== '' && g === normalize(question.a);
 }
 
+/**
+ * True if the guess is one letter off: one letter wrong, missing or extra
+ * (after the same clean-up as isCorrect). Never for answers under 3
+ * characters, where almost any guess would be one letter off.
+ */
+export function isClose(guess, question) {
+  const g = normalize(guess);
+  const a = normalize(question.a);
+  return a.length >= 3 && g !== '' && oneEditApart(g, a);
+}
+
+function oneEditApart(a, b) {
+  if (a === b || Math.abs(a.length - b.length) > 1) return false;
+  let i = 0;
+  while (i < a.length && a[i] === b[i]) i++; // skip the matching start
+  if (a.length === b.length) return a.slice(i + 1) === b.slice(i + 1); // one letter changed
+  return a.length > b.length ? a.slice(i + 1) === b.slice(i) : a.slice(i) === b.slice(i + 1); // one extra or missing
+}
+
 export function normalize(text) {
   return text
     .normalize('NFKD')

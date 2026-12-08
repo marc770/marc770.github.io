@@ -9,6 +9,7 @@
   --faint: #4b5058;
   --good: #7fb08a;
   --bad: #c8796f;
+  --close: #d0b56c;
   --content: min(100%, max(760px, 48vw)); /* width of question, replies and answer box */
   color-scheme: dark;
 }
@@ -181,6 +182,8 @@ html, body {
 .post.right .mark, .post.system.right .text { color: var(--good); }
 .post.wrong .mark { color: var(--bad); }
 .post.wrong .text { color: var(--muted); }
+.post.close .text { color: var(--close); }
+.post.close .mark { color: var(--close); font-size: 0.7em; letter-spacing: 0.08em; text-transform: uppercase; }
 .post.system .text { color: var(--text); font-style: italic; }
 @keyframes post-in { from { opacity: 0; } }
 

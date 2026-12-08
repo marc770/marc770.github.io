@@ -1,11 +1,12 @@
 import { createBlanks } from './blanks.js';
-import { createDeck, isCorrect } from './questions.js';
+import { createDeck, isClose, isCorrect } from './questions.js';
 import { createSegmentDisplay } from './segments.js';
 import { createStats, renderStats } from './stats.js';
 
 const QUESTION_TIME = 60; // seconds per question
 const PAUSE_AFTER = { correct: 1.4, skipped: 2.2, timeout: 2.6 }; // seconds before the next question
 const MAX_POSTS = 60; // older replies are removed (they have faded out by then)
+const MARKS = { right: ['✓', 'correct'], wrong: ['✗', 'wrong'], close: ['close', 'close: one letter off'] };
 
 /**
  * The quiz: one question at a time, 60 seconds each. The answer is shown as
@@ -33,6 +34,7 @@ export function createQuiz({ questions }) {
   let timeLeft = QUESTION_TIME;
   let pause = 0;
   let tries = 0; // wrong guesses on the current question
+  let closeTries = 0; // of those, the ones that were one letter off
 
   el.form.addEventListener('submit', (e) => {
     e.preventDefault();
@@ -46,7 +48,9 @@ export function createQuiz({ questions }) {
       finish('correct', `Correct! It's ${current.a}.`);
     } else {
       tries++;
-      post(guess, 'wrong');
+      const close = isClose(guess, current);
+      if (close) closeTries++;
+      post(guess, close ? 'close' : 'wrong');
     }
   });
   el.skip.addEventListener('click', () => {
@@ -82,6 +86,7 @@ export function createQuiz({ questions }) {
     state = 'asking';
     timeLeft = QUESTION_TIME;
     tries = 0;
+    closeTries = 0;
     el.topic.textContent = current.topic;
     el.question.textContent = current.q;
     blanks.show(current.a);
@@ -103,6 +108,7 @@ export function createQuiz({ questions }) {
       result,
       seconds: Math.round((QUESTION_TIME - timeLeft) * 10) / 10,
       tries,
+      close: closeTries,
       hints: blanks.revealed,
     });
     blanks.fill(result);
@@ -125,11 +131,12 @@ export function createQuiz({ questions }) {
     body.className = 'text';
     body.textContent = text;
     item.append(stamp, body);
-    if (kind === 'right' || kind === 'wrong') {
+    if (MARKS[kind]) {
+      const [symbol, label] = MARKS[kind];
       const mark = document.createElement('span');
       mark.className = 'mark';
-      mark.textContent = kind === 'right' ? '✓' : '✗';
-      mark.setAttribute('aria-label', kind === 'right' ? 'correct' : 'wrong');
+      mark.textContent = symbol;
+      mark.setAttribute('aria-label', label);
       item.append(mark);
     }
     el.feed.append(item);

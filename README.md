@@ -60,10 +60,12 @@ Each new question comes from a random topic, never the same topic twice in a
 row. Within a topic, every question is used before any repeats. Each question
 has exactly one answer, mostly a single word, and you must spell it the way the
 blanks show. Case, accents, spaces and punctuation are ignored, for example
-"brasilia" and "portauprince" count. Typos do not.
+"brasilia" and "portauprince" count. Typos do not, but a guess that is one
+letter off (one letter wrong, missing or extra) is marked "close" in yellow.
+Answers under 3 characters never show "close".
 
 Every finished question is recorded: topic, result (correct, skipped or
-time's up), seconds used, wrong guesses and letters revealed. The record is saved in the
+time's up), seconds used, wrong guesses (and how many were close) and letters revealed. The record is saved in the
 browser's localStorage, so all-time stats survive reloads. Nothing is shown
 on screen until you ask. Type these commands in the answer box:
 
