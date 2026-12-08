@@ -23,6 +23,7 @@ export function createInput(canvas, screen) {
 
   window.addEventListener('keydown', (e) => {
     if (e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.target.closest?.('input, textarea, select, [contenteditable]')) return; // let people type
     if (GAME_KEYS.has(e.code)) e.preventDefault(); // no page scrolling
     if (!e.repeat) pressed.add(e.code);
     held.add(e.code);

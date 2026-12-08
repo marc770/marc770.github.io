@@ -2,38 +2,51 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
   <meta name="theme-color" content="#0d1117">
-  <title>Untitled game</title>
+  <title>Quick quiz</title>
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="css/game.css">
   <script type="module" src="js/main.js"></script>
 </head>
 <body>
   <main class="window" id="window">
-    <!-- The game draws here (see js/game.js). -->
-    <canvas id="game" tabindex="0" aria-label="Game area"></canvas>
+    <!-- Background canvas (see js/main.js). -->
+    <canvas id="game" aria-hidden="true"></canvas>
 
     <!-- UI overlay: put HUD, buttons and menus in these slots.
-         Taps pass through to the canvas, except on links, buttons and
-         anything with the data-interactive attribute. -->
+         Taps pass through to the canvas, except on links, buttons, inputs
+         and anything with the data-interactive attribute. -->
     <div class="ui" id="ui">
+      <div class="slot" data-slot="top">
+        <div class="timer" role="timer" aria-label="Seconds left">
+          <div class="timer-track"><div class="timer-bar" id="timer-bar"></div></div>
+          <span class="timer-seconds" id="timer-seconds">60</span>
+        </div>
+      </div>
       <div class="slot" data-slot="top-left">
-        <span class="title">Untitled game</span>
+        <span class="score" id="score">Score 0/0</span>
       </div>
       <div class="slot" data-slot="top-right">
         <a class="qr-link" href="qr/" title="Make a Christmas QR code that links here">QR code</a>
       </div>
       <div class="slot" data-slot="center">
-        <div class="todo">
-          <p class="todo-heading"><span class="tag">TODO</span> implement game</p>
-          <p class="todo-note">Nothing to play yet.</p>
-        </div>
+        <section class="card" id="card" aria-live="polite">
+          <p class="topic" id="topic">Loading…</p>
+          <h1 class="question" id="question"></h1>
+          <form class="answer-form" id="answer-form" autocomplete="off">
+            <input id="answer" name="answer" type="text" aria-label="Your answer" placeholder="Your answer"
+                   autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="send" maxlength="40">
+            <button type="submit" class="primary">Answer</button>
+          </form>
+          <div class="card-footer">
+            <p class="feedback" id="feedback" role="status"></p>
+            <button type="button" class="link" id="skip">Skip</button>
+          </div>
+        </section>
       </div>
       <div class="slot" data-slot="bottom-left"></div>
-      <div class="slot" data-slot="bottom-right">
-        <span class="debug" id="debug" aria-hidden="true"></span>
-      </div>
+      <div class="slot" data-slot="bottom-right"></div>
     </div>
   </main>
 </body>

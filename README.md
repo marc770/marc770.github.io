@@ -1,6 +1,6 @@
 # marc770.github.io
 
-A web game, not written yet, published at **https://marc770.github.io/**.
+A quick quiz (prototype), published at **https://marc770.github.io/**.
 
 GitHub Pages serves the `docs/` folder of `main`. There is no build step:
 plain HTML, CSS and JavaScript modules. Push to `main` and the site updates
@@ -19,15 +19,18 @@ browsers block JavaScript modules from files.
 
 ```
 docs/
-  index.html          the game window: a canvas + an HTML UI overlay with slots
+  index.html          the quiz window: a background canvas + an HTML UI overlay with slots
   css/game.css
-  js/main.js          sets up the screen, input, UI and loop
-  js/game.js          the game: TODO (an empty update/render)
+  js/main.js          loads the questions, starts the quiz and the loop
+  js/quiz/quiz.js     the quiz: 60-second timer, answering, skipping, score
+  js/quiz/questions.js  loads questions, picks random topics, checks answers
   js/ui.js            helper to add things to the overlay slots
   js/engine/
     loop.js           fixed 60 Hz update + render each frame
     screen.js         keeps the canvas sharp and the size of the window
-    input.js          keyboard + touch/mouse; add actions in BINDINGS
+    input.js          keyboard + touch/mouse for a canvas game (not used by the quiz)
+  data/questions.json hand-written questions
+  data/countries.min.json  country data from the npm package countries-list (MIT)
   qr/                 helper page: makes a Christmas QR code that links to the game
   lib/qrcode.js       QR code encoder (no dependencies)
   lib/vendor/         jsQR, used by the helper page to check that codes scan
@@ -35,20 +38,33 @@ docs/
   favicon.svg
 ```
 
-### Making the game
+### The quiz
 
-The page is an empty window (full screen on phones, framed on big screens)
-with a UI overlay on top. Draw the game in `js/game.js`: `update(dt)` runs
-60 times a second and `render(ctx)` draws in CSS pixels
-(`view.width` × `view.height`). Read input with `input.isDown('left')`,
-`input.wasPressed('action')` and `input.pointer` (`x`, `y`, `down`).
+The page opens straight into a question. Each question has 60 seconds,
+shown at the top. Type the answer and press Enter, or skip. When time runs
+out, the quiz shows the answer and moves on.
 
-Add UI in the overlay slots in `index.html` (`top-left`, `top-right`,
-`center`, `bottom-left`, `bottom-right`), or from code with
-`ui.add('top-left', '<span>Score: 0</span>')`. Taps go through the overlay
-to the canvas, except on links, buttons, inputs and elements with
-`data-interactive`. Remove the TODO box in the `center` slot when the game
-exists.
+Each new question comes from a random topic, never the same topic twice in a
+row. Within a topic, every question is used before any repeats. Answers are a single thing,
+mostly one word. Case, accents and small typos are ignored, for example
+"stokholm" counts. Numbers must be exact.
+
+Add questions to `data/questions.json`:
+
+```json
+{ "topic": "Space", "q": "Which planet is closest to the Sun?", "a": "Mercury", "accept": ["merkurius"] }
+```
+
+`a` is the answer shown to players. `accept` (optional) lists other answers
+that also count. The Capitals and Countries topics are generated from
+`data/countries.min.json`, which comes from the
+[countries-list](https://www.npmjs.com/package/countries-list) npm package
+(MIT, see `data/countries-list.LICENSE.txt`). Only capitals and country names
+without spaces are used.
+
+The UI overlay has slots (`top`, `top-left`, `top-right`, `center`,
+`bottom-left`, `bottom-right`) for more UI. Taps go through the overlay to the
+canvas, except on links, buttons, inputs and elements with `data-interactive`.
 
 ### The QR helper (`/qr/`)
 

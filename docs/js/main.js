@@ -1,36 +1,38 @@
 import { createScreen } from './engine/screen.js';
-import { createInput } from './engine/input.js';
 import { startLoop } from './engine/loop.js';
-import { createUI } from './ui.js';
-import { createGame } from './game.js';
+import { loadQuestions } from './quiz/questions.js';
+import { createQuiz } from './quiz/quiz.js';
 
-const canvas = document.getElementById('game');
-const screen = createScreen(canvas);
-const input = createInput(canvas, screen);
-const ui = createUI();
-const game = createGame({ view: screen, input, ui });
+// On phones, size the window to the visible area so the keyboard
+// doesn't hide the answer box.
+const vv = window.visualViewport;
+if (vv) {
+  const fit = () => {
+    document.documentElement.style.setProperty('--app-height', `${vv.height}px`);
+    document.documentElement.style.setProperty('--app-top', `${vv.offsetTop}px`);
+  };
+  vv.addEventListener('resize', fit);
+  vv.addEventListener('scroll', fit);
+  fit();
+}
 
-// Small debug readout in the corner; delete when you don't need it.
-const debug = document.getElementById('debug');
-let frames = 0;
-let fpsTime = performance.now();
+const screen = createScreen(document.getElementById('game'));
+const quiz = createQuiz({ questions: await loadQuestions() });
 
 startLoop({
   update(dt) {
-    game.update(dt);
-    input.endFrame();
+    quiz.update(dt);
   },
   render() {
     screen.begin();
-    game.render(screen.ctx);
-
-    frames++;
-    const now = performance.now();
-    if (debug && now - fpsTime >= 500) {
-      const fps = Math.round((frames * 1000) / (now - fpsTime));
-      debug.textContent = `${fps} fps · ${Math.round(screen.width)}×${Math.round(screen.height)}`;
-      frames = 0;
-      fpsTime = now;
-    }
+    drawBackground(screen.ctx, screen.width, screen.height);
   },
 });
+
+/** A faint dot grid behind the quiz. Draw a game here instead if you like. */
+function drawBackground(ctx, width, height) {
+  ctx.fillStyle = 'rgba(201, 209, 217, 0.08)';
+  for (let y = 24; y < height; y += 24) {
+    for (let x = 24; x < width; x += 24) ctx.fillRect(x - 1, y - 1, 2, 2);
+  }
+}

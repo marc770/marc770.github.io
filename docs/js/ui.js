@@ -6,7 +6,7 @@
  *   ui.add('bottom-right', '<button>Pause</button>')     // buttons get taps
  *   ui.slot('center').hidden = true                      // e.g. hide the TODO
  *
- * Slots: top-left, top-right, center, bottom-left, bottom-right.
+ * Slots: top, top-left, top-right, center, bottom-left, bottom-right.
  */
 export function createUI(root = document.getElementById('ui')) {
   const slot = (name) => {
