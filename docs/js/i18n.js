@@ -1,7 +1,7 @@
 /**
  * The page's words in Swedish (the default) and English. t('key', { name })
  * fills in {name}. Elements in index.html get their text from data-i18n
- * (and data-i18n-placeholder, data-i18n-aria-label) when the language
+ * (and data-i18n-placeholder, data-i18n-aria-label, data-i18n-title) when the language
  * changes. The language is saved in the browser.
  */
 const KEY = 'quiz:lang';
@@ -17,6 +17,18 @@ const STRINGS = {
     answerPlaceholder: 'Skriv ditt svar',
     send: 'Skicka',
     skip: 'Hoppa över',
+    hint: 'Tips',
+    hintLabel: 'Ge mig ett tips',
+    hintWho: '💡 Tips',
+    hintCommand: 'tips',
+    hintNoMore: 'Inga fler tips på den här frågan.',
+    hintStarts: 'Svaret börjar på {x}.',
+    hintEnds: 'Det slutar på {x}.',
+    hintLetter: 'Bokstav nummer {n} är {x}.',
+    hintDigit: 'Siffra nummer {n} är {x}.',
+    hintEven: 'Svaret är ett jämnt tal.',
+    hintOdd: 'Svaret är ett udda tal.',
+    hintRange: 'Svaret ligger mellan {lo} och {hi}.',
     next: 'Nästa',
     // A game: one topic, 5 correct wins (quiz.js)
     topicLabel: 'Ämne',
@@ -35,6 +47,7 @@ const STRINGS = {
     gameAvg: 'Snitt',
     gameFastest: 'Snabbast',
     gameMissed: 'Missade',
+    gameHints: 'Tips',
     statsTitle: 'Statistik',
     close: 'Stäng',
     statsHint: 'Pausat. /reset nollställer statistiken, Esc stänger.',
@@ -111,6 +124,18 @@ const STRINGS = {
     answerPlaceholder: 'Type your answer',
     send: 'Send',
     skip: 'Skip',
+    hint: 'Hint',
+    hintLabel: 'Give me a hint',
+    hintWho: '💡 Hint',
+    hintCommand: 'hint',
+    hintNoMore: 'No more hints for this question.',
+    hintStarts: 'The answer starts with {x}.',
+    hintEnds: 'It ends with {x}.',
+    hintLetter: 'Letter number {n} is {x}.',
+    hintDigit: 'Digit number {n} is {x}.',
+    hintEven: 'The answer is an even number.',
+    hintOdd: 'The answer is an odd number.',
+    hintRange: 'The answer is between {lo} and {hi}.',
     next: 'Next',
     // A game: one topic, 5 correct wins (quiz.js)
     topicLabel: 'Topic',
@@ -129,6 +154,7 @@ const STRINGS = {
     gameAvg: 'Average',
     gameFastest: 'Fastest',
     gameMissed: 'Missed',
+    gameHints: 'Hints',
     statsTitle: 'Stats',
     close: 'Close',
     statsHint: 'Paused. /reset clears the stats, Esc closes.',
@@ -227,13 +253,14 @@ export function decimal(value) {
   return value.toLocaleString(lang === 'sv' ? 'sv-SE' : 'en-GB', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 }
 
-/** Sets the fixed texts in the page: data-i18n, data-i18n-placeholder, data-i18n-aria-label. */
+/** Sets the fixed texts in the page: data-i18n, data-i18n-placeholder, data-i18n-aria-label, data-i18n-title. */
 export function applyStatic(root = document) {
   document.documentElement.lang = lang;
   document.title = t('title');
   for (const el of root.querySelectorAll('[data-i18n]')) el.textContent = t(el.dataset.i18n);
   for (const el of root.querySelectorAll('[data-i18n-placeholder]')) el.placeholder = t(el.dataset.i18nPlaceholder);
   for (const el of root.querySelectorAll('[data-i18n-aria-label]')) el.setAttribute('aria-label', t(el.dataset.i18nAriaLabel));
+  for (const el of root.querySelectorAll('[data-i18n-title]')) el.title = t(el.dataset.i18nTitle);
 }
 
 function load() {

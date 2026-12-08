@@ -70,6 +70,10 @@ export function createBlanks(container) {
     get pattern() {
       return chars.map((c, i) => (c.letter && !cells[i].textContent ? '_' : c.ch)).join(' ');
     },
+    /** Indexes (into the answer) of the letters still hidden. */
+    get hidden() {
+      return chars.flatMap((c, i) => (c.letter && !cells[i].textContent ? [i] : []));
+    },
     /** How many letters have been shown as hints so far. */
     get revealed() {
       return shown;

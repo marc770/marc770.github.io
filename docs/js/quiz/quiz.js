@@ -1,5 +1,6 @@
 import { decimal, getLang, t, topicName } from '../i18n.js';
 import { createBlanks } from './blanks.js';
+import { MAX_HINTS, nextHint } from './hint.js';
 import { inLanguage, isClose, isCorrect, shuffle } from './questions.js';
 import { createSegmentDisplay } from './segments.js';
 import { createStats, renderStats } from './stats.js';
@@ -31,24 +32,29 @@ const GOAL = 5; // correct answers that win a game
  * hints. Every post shows who sent it: your name (/name to change it) or the
  * NPC's name with a bot face.
  *
- * Commands typed in the answer box: /stats, /reset, /name, /npc, /help, plus
- * any in `commands` ({ name: (arg) => … }, see main.js).
+ * The hint button (💡, or "?" or /hint typed in the answer box) posts a
+ * yellow hint to the feed: written by the language model in `models.llm`
+ * when it is loaded, else a letter of the answer (see hint.js). A hint is
+ * not a wrong guess; the summary counts them.
+ *
+ * Commands typed in the answer box: /stats, /reset, /name, /npc, /hint, /help,
+ * plus any in `commands` ({ name: (arg) => … }, see main.js).
  *
  * Texts come from i18n.js. `questions` hold both languages (see
  * questions.js); setLanguage() moves to a new question in the new language.
  */
-export function createQuiz({ questions, npcs = [], commands = {} }) {
+export function createQuiz({ questions, npcs = [], models = {}, commands = {} }) {
   const $ = (id) => document.getElementById(id);
   const el = {
     timer: $('timer'), questionBar: $('question-bar'), topic: $('topic'),
     question: $('question'), hint: $('hint'), feed: $('feed'), form: $('answer-form'),
-    input: $('answer'), skip: $('skip'),
+    input: $('answer'), skip: $('skip'), hintButton: $('hint-button'),
     stats: $('stats'), statsBody: $('stats-body'), statsClose: $('stats-close'),
     topicButton: $('topic-button'), goal: $('goal'), scoreWrong: $('score-wrong'), scoreAvg: $('score-avg'),
     over: $('game-over'), overTopic: $('game-over-topic'), overGoal: $('game-over-goal'),
     overStats: $('game-over-stats'), newGame: $('new-game'),
   };
-  let game = null; // { topic, solved: Set of items, right, wrong, missed, seconds, times: [{ s, a }] }
+  let game = null; // { topic, solved: Set of items, right, wrong, missed, hints, seconds, times: [{ s, a }] }
   let pile = []; // the game's questions still to ask, in the current language
   const display = createSegmentDisplay(el.timer, 2);
   const blanks = createBlanks(el.hint);
@@ -59,6 +65,8 @@ export function createQuiz({ questions, npcs = [], commands = {} }) {
   let pause = 0;
   let tries = 0; // wrong guesses on the current question
   let closeTries = 0; // of those, the ones that were one letter off
+  let hints = []; // the hints given on the current question (see hint.js)
+  let hinting = null; // the question a hint is being written for
   let npcsOn = npcs.length > 0;
   let savedName = loadName();
   const me = { get name() { return savedName ?? t('you'); }, bot: false };
@@ -78,6 +86,7 @@ export function createQuiz({ questions, npcs = [], commands = {} }) {
       const [name, ...rest] = guess.slice(1).split(/\s+/);
       return command(name.toLowerCase(), rest.join(' '));
     }
+    if (guess === '?') return hint();
     if (isCorrect(guess, current)) {
       post(guess, 'right', me);
       finish('correct', t('correct', { a: current.a }));
@@ -94,6 +103,10 @@ export function createQuiz({ questions, npcs = [], commands = {} }) {
     if (state === 'asking') finish('skipped', t('skipped', { a: current.a }));
     else if (state === 'reveal') advance();
     else newGame();
+    el.input.focus({ preventScroll: true });
+  });
+  el.hintButton.addEventListener('click', () => {
+    hint();
     el.input.focus({ preventScroll: true });
   });
   el.newGame.addEventListener('click', () => newGame());
@@ -132,11 +145,51 @@ export function createQuiz({ questions, npcs = [], commands = {} }) {
         if (!npcsOn) npc.stop();
       }
       post(t(npcsOn ? 'npcsJoined' : 'npcsLeft', { names: npcs.map((npc) => npc.label).join(', ') }), 'system');
-    } else if (commands[name]) commands[name](arg);
+    } else if (name === 'hint' || name === 'tips') hint();
+    else if (commands[name]) commands[name](arg);
     else if (name === 'help' || name === '') {
-      const list = ['stats', 'reset', 'name', 'npc', ...Object.keys(commands)].map((c) => `/${c}`).join(', ');
+      const list = ['stats', 'reset', 'name', 'npc', t('hintCommand'), ...Object.keys(commands)].map((c) => `/${c}`).join(', ');
       post(t('commands', { list }), 'system');
     } else post(t('unknownCommand', { name }), 'system');
+  }
+
+  /**
+   * Posts a hint in yellow: "…" at once, then the text when it is written.
+   * Dropped if the question is over by then.
+   */
+  async function hint() {
+    if (state !== 'asking' || hinting === current) return;
+    if (hints.length >= MAX_HINTS) return post(t('hintNoMore'), 'system');
+    const asked = current;
+    hinting = asked;
+    showHintButton();
+    const text = document.createElement('span');
+    text.className = 'waiting';
+    text.textContent = '…';
+    const line = post(text, 'tip', { name: t('hintWho') }).parentElement;
+    try {
+      const found = await nextHint(asked, hints, { models, lang: getLang(), pattern: blanks.pattern, hidden: blanks.hidden });
+      if (asked !== current || state !== 'asking') return line.remove();
+      if (!found) {
+        line.remove();
+        hints.length = MAX_HINTS; // nothing left to tell
+        return post(t('hintNoMore'), 'system');
+      }
+      hints.push(found);
+      game.hints++;
+      text.className = '';
+      text.textContent = found.text;
+    } catch (error) {
+      line.remove();
+      console.warn('No hint:', error);
+    } finally {
+      if (hinting === asked) hinting = null;
+      showHintButton();
+    }
+  }
+
+  function showHintButton() {
+    el.hintButton.disabled = state !== 'asking' || hinting === current || hints.length >= MAX_HINTS;
   }
 
   /** The stats panel pauses the quiz while it is open. */
@@ -162,7 +215,7 @@ export function createQuiz({ questions, npcs = [], commands = {} }) {
     const others = topics.filter((x) => x !== game?.topic);
     const list = others.length ? others : topics;
     topic ??= list[Math.floor(Math.random() * list.length)];
-    game = { topic, solved: new Set(), right: 0, wrong: 0, missed: 0, seconds: 0, times: [] };
+    game = { topic, solved: new Set(), right: 0, wrong: 0, missed: 0, hints: 0, seconds: 0, times: [] };
     pile = [];
     el.over.hidden = true;
     showScore();
@@ -192,6 +245,7 @@ export function createQuiz({ questions, npcs = [], commands = {} }) {
     timeLeft = QUESTION_TIME;
     tries = 0;
     closeTries = 0;
+    hints = [];
     if (npcsOn) for (const npc of npcs) npc.start(current);
     el.topic.textContent = topicName(current.topic);
     el.question.textContent = current.q;
@@ -200,6 +254,7 @@ export function createQuiz({ questions, npcs = [], commands = {} }) {
     el.input.readOnly = false; // readOnly, not disabled: keeps the phone keyboard open
     el.skip.textContent = t('skip');
     el.input.focus({ preventScroll: true });
+    showHintButton();
     showTime();
   }
 
@@ -232,9 +287,11 @@ export function createQuiz({ questions, npcs = [], commands = {} }) {
       tries,
       close: closeTries,
       hints: blanks.revealed,
+      hintsAsked: hints.length,
     });
     blanks.fill(result);
     el.input.readOnly = true;
+    showHintButton();
     el.skip.textContent = t('next');
     el.questionBar.classList.add('done');
     post(message, result === 'correct' ? 'system right' : 'system');
@@ -310,6 +367,7 @@ export function createQuiz({ questions, npcs = [], commands = {} }) {
       [t('gameFastest'), `${seconds(fastest.s)} · ${fastest.a}`],
     ];
     if (game.missed) rows.push([t('gameMissed'), String(game.missed)]);
+    if (game.hints) rows.push([t('gameHints'), String(game.hints)]);
     el.overStats.replaceChildren(...rows.map(([label, value]) => {
       const row = document.createElement('div');
       const dt = document.createElement('dt');

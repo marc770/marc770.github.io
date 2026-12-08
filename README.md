@@ -26,6 +26,7 @@ docs/
   js/quiz/quiz.js     the quiz: 60-second timer, answering, skipping
   js/quiz/blanks.js   the answer as blanks (_ A _ _ _), with letters shown as time runs out
   js/quiz/npc.js      the Npc class: when an NPC speaks, its prompt, the no-spoilers check
+  js/quiz/hint.js     the hint button: the model's hints, and hints from the answer itself
   js/quiz/characters.js  the NPC cast: one character sheet per NPC
   js/quiz/llm.js      the NPCs' in-browser language model (WebLLM, /llm)
   js/quiz/loading.js  the loading screen: the NPCs wake up while the model loads
@@ -84,6 +85,27 @@ ones moving up and fading out just before they reach the question. Type the answ
 and press Enter, or skip. When time runs out, the quiz shows the answer and
 moves on.
 
+**Hints.** The 💡 **Tips** (Hint) button next to **Skicka** posts a hint to
+the feed in yellow; so does typing `?` or `/tips` (`/hint`) in the answer
+box. A hint is not a wrong guess, but the summary counts them. Up to 3 per
+question:
+
+1. A clue written by the language model (see below), such as "A German
+   composer who wrote over 100 works" for Beethoven, in Swedish through the
+   translator.
+2. A hint from the answer itself, which is always right: for a number, odd or
+   even and then a range ("between 5 and 10"); otherwise the first letter,
+   then the last, then one in the middle.
+3. Another clue from the model.
+
+A clue from the model is dropped if it gives the answer away (the same check
+as the NPCs, plus number words: "five" for 5), mostly repeats the question,
+or has a sum that is wrong ("7 × 8 = 54"). Then, or without the model, the
+hint comes from the answer instead. The model is small, so a clue can still
+be wrong about the facts ("an Austrian general" for Napoleon); the hint from
+the answer is there for that. Letter hints never tell more than half of the
+letters, so a one-letter answer has no letter hint.
+
 Each question
 has exactly one answer, mostly a single word, and you must spell it the way the
 blanks show. Case, accents, spaces and punctuation are ignored, for example
@@ -102,6 +124,7 @@ on screen until you ask. Type these commands in the answer box:
 | `/reset` | clears the recorded stats |
 | `/name Alex` | sets the name shown on your replies (saved in the browser; "You" until set) |
 | `/npc`   | sends the NPCs away, or brings them back |
+| `/tips`, `/hint` or `?` | a hint (the same as the 💡 button) |
 | `/llm`   | NPCs write their own lines with a small in-browser language model (see below); `/llm off` stops it |
 | `/help`  | lists the commands |
 

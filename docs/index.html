@@ -88,6 +88,9 @@
                  data-i18n-aria-label="answerLabel" data-i18n-placeholder="answerPlaceholder"
                  autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="send" maxlength="40">
           <button type="submit" class="primary" data-i18n="send">Skicka</button>
+          <!-- A hint in the feed, from the NPCs' language model (js/quiz/hint.js). -->
+          <button type="button" class="secondary hint-button" id="hint-button" title="Ge mig ett tips" aria-label="Ge mig ett tips"
+                  data-i18n-title="hintLabel" data-i18n-aria-label="hintLabel"><span aria-hidden="true">💡</span><span class="label" data-i18n="hint">Tips</span></button>
           <button type="button" class="secondary" id="skip">Hoppa över</button>
         </form>
       </div>

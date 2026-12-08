@@ -38,7 +38,8 @@ const params = new URLSearchParams(location.search);
 
 // NPC players: characters from js/quiz/characters.js, played by the Npc class
 // (js/quiz/npc.js). Two by default; ?npcs=0 to 6 for fewer or more. They
-// share the language model and the translator once those are loaded.
+// share the language model and the translator once those are loaded, and so
+// does the hint button (js/quiz/hint.js).
 const npcCount = Math.min(6, Number(params.get('npcs') ?? 2) || 0);
 const models = { llm: null, translate: null };
 const LLM_KEY = 'quiz:llm'; // 'off' after /llm off or Cancel on the loading screen
@@ -47,7 +48,7 @@ const loading = createLoadingScreen();
 let job = null; // the AbortController of the model being loaded
 let translator = null; // 'loading', or the translate function once ready
 
-const quiz = createQuiz({ questions, npcs, commands: { llm: useLlm } });
+const quiz = createQuiz({ questions, npcs, models, commands: { llm: useLlm } });
 startLlm();
 
 onLangChange(() => {
