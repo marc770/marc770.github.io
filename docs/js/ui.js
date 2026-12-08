@@ -3,10 +3,9 @@
  * HTML and CSS directly.
  *
  *   ui.add('top-left', '<span class="score">0</span>')   // returns the element
- *   ui.add('bottom-right', '<button>Pause</button>')     // buttons get taps
- *   ui.slot('center').hidden = true                      // e.g. hide the TODO
+ *   ui.add('top-right', '<button>Pause</button>')        // buttons get taps
  *
- * Slots: top, top-left, top-right, center, bottom-left, bottom-right.
+ * Slots: top-left, top, top-right, question, center, bottom.
  */
 export function createUI(root = document.getElementById('ui')) {
   const slot = (name) => {

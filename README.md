@@ -24,6 +24,7 @@ docs/
   js/main.js          loads the questions, starts the quiz and the loop
   js/quiz/quiz.js     the quiz: 60-second timer, answering, skipping, score
   js/quiz/questions.js  loads questions, picks random topics, checks answers
+  js/quiz/segments.js the seven-segment timer digits (SVG)
   js/ui.js            helper to add things to the overlay slots
   js/engine/
     loop.js           fixed 60 Hz update + render each frame
@@ -40,9 +41,12 @@ docs/
 
 ### The quiz
 
-The page opens straight into a question. Each question has 60 seconds,
-shown at the top. Type the answer and press Enter, or skip. When time runs
-out, the quiz shows the answer and moves on.
+The page opens straight into a question. A digital-style timer at the top
+counts down from 60, with the question in a bar under it. Replies are posted
+to a feed with an `hh:mm:ss:mmm` timestamp: the newest at the bottom, older
+ones moving up and fading out before they reach the question. Type the answer
+and press Enter, or skip. When time runs out, the quiz shows the answer and
+moves on.
 
 Each new question comes from a random topic, never the same topic twice in a
 row. Within a topic, every question is used before any repeats. Answers are a single thing,
@@ -62,8 +66,8 @@ that also count. The Capitals and Countries topics are generated from
 (MIT, see `data/countries-list.LICENSE.txt`). Only capitals and country names
 without spaces are used.
 
-The UI overlay has slots (`top`, `top-left`, `top-right`, `center`,
-`bottom-left`, `bottom-right`) for more UI. Taps go through the overlay to the
+The UI overlay has slots (`top-left`, `top`, `top-right`, `question`,
+`center`, `bottom`) for more UI. Taps go through the overlay to the
 canvas, except on links, buttons, inputs and elements with `data-interactive`.
 
 ### The QR helper (`/qr/`)
