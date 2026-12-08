@@ -9,22 +9,28 @@
  * needs no WebGPU and doesn't slow down the quiz.
  */
 export const TRANSLATOR_MODEL = 'Xenova/opus-mt-en-sv';
+export const TRANSLATOR_MB = 105; // download size, for the loading screen
 
 /**
- * Loads the translator. onProgress gets a number from 0 to 1. Resolves to
- * translate(text) → Promise<string>; an empty string means "no good
- * translation", and the caller should use something else.
+ * Loads the translator. onProgress gets a number from 0 to 1; aborting the
+ * signal stops the load. Resolves to translate(text) → Promise<string>; an
+ * empty string means "no good translation", and the caller should use
+ * something else.
  */
-export function loadTranslator(onProgress = () => {}) {
+export function loadTranslator(onProgress = () => {}, signal) {
   const worker = new Worker(new URL('./translate-worker.js', import.meta.url), { type: 'module' });
   const waiting = new Map();
   let nextId = 0;
   return new Promise((resolve, reject) => {
-    worker.onerror = (event) => reject(new Error(event.message || 'the translator could not start'));
+    const stop = () => { worker.terminate(); reject(signal.reason); };
+    if (signal?.aborted) return stop();
+    signal?.addEventListener('abort', stop, { once: true });
+    const fail = (error) => { signal?.removeEventListener('abort', stop); worker.terminate(); reject(error); };
+    worker.onerror = (event) => fail(new Error(event.message || 'the translator could not start'));
     worker.onmessage = ({ data }) => {
       if (data.type === 'progress') onProgress(data.progress);
-      else if (data.type === 'error') reject(new Error(data.message));
-      else if (data.type === 'ready') resolve(translateLine);
+      else if (data.type === 'error') fail(new Error(data.message));
+      else if (data.type === 'ready') { signal?.removeEventListener('abort', stop); resolve(translateLine); }
       else if (data.type === 'result') {
         const job = waiting.get(data.id);
         waiting.delete(data.id);

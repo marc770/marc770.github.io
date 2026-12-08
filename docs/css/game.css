@@ -268,3 +268,42 @@ button:focus-visible { outline: 1px solid var(--muted); outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) {
   .post, .cell.shown { animation: none; }
 }
+
+/* --- Loading screen for the NPCs' language model (js/quiz/loading.js) ------------ */
+
+.loading {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: min(100% - 16px, 460px);
+  max-height: 100%;
+  overflow: auto;
+  padding: clamp(16px, 2.4vh, 26px) clamp(16px, 2.2vw, 28px);
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  background: var(--bg);
+  white-space: normal;
+  z-index: 3; /* above the replies and the stats panel */
+}
+.loading[hidden], .loading [hidden] { display: none; }
+.loading h2 { margin: 0 0 10px; font-size: 1.05em; font-weight: 600; color: var(--bright); }
+.loading-about { margin: 0; color: var(--text); line-height: 1.55; }
+.loading-track {
+  height: 6px;
+  margin: 18px 0 8px;
+  border-radius: 3px;
+  background: var(--line);
+  overflow: hidden;
+}
+.loading-bar {
+  width: 0;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--npc);
+  transition: width 0.3s ease-out;
+}
+.loading-status { margin: 0; color: var(--muted); font-size: 0.85em; font-variant-numeric: tabular-nums; }
+.loading-buttons { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 18px; }
+.loading-buttons button { padding: 8px 16px; }
+.loading-hint { margin: 14px 0 0; color: var(--faint); font-size: 0.8em; }

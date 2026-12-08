@@ -25,8 +25,10 @@ docs/
   js/i18n.js          the page's words in Swedish (default) and English
   js/quiz/quiz.js     the quiz: 60-second timer, answering, skipping
   js/quiz/blanks.js   the answer as blanks (_ A _ _ _), with letters shown as time runs out
-  js/quiz/npc.js      NPC players: characters, scripted lines, the no-spoilers check
-  js/quiz/llm.js      optional in-browser language model for the NPCs (WebLLM, /llm)
+  js/quiz/npc.js      the Npc class: when an NPC speaks, its prompt, the no-spoilers check
+  js/quiz/characters.js  the NPC cast: one character sheet per NPC
+  js/quiz/llm.js      the NPCs' in-browser language model (WebLLM, /llm)
+  js/quiz/loading.js  the language model's loading screen with a progress bar
   js/quiz/translate.js  English → Swedish for the model's NPC lines (Transformers.js)
   js/quiz/questions.js  loads questions, picks random topics, checks answers
   js/quiz/segments.js the seven-segment timer digits (SVG)
@@ -80,7 +82,7 @@ on screen until you ask. Type these commands in the answer box:
 | `/reset` | clears the recorded stats |
 | `/name Alex` | sets the name shown on your replies (saved in the browser; "You" until set) |
 | `/npc`   | sends the NPCs away, or brings them back |
-| `/llm`   | NPCs write their own lines with a small in-browser language model (see below) |
+| `/llm`   | NPCs write their own lines with a small in-browser language model (see below); `/llm off` stops it |
 | `/help`  | lists the commands |
 
 ### NPC players (experimental)
@@ -96,31 +98,87 @@ it: `You: Oslo`, or `Kyle 🤖: Lyon. Obviously.` for an NPC.
 | Saga 🤖  | cheerful and confused; guesses something related but wrong |
 | Mira 🤖  | speaks in riddles; drops vague clues (vowels, first and last letter) |
 | Bosse 🤖 | grumpy; complains about the question, sometimes lets a hint slip |
+| Nils 🤖  | retired professor; shares a fun fact about the answer, never the answer |
+| Pixel 🤖 | polite robot; computes out loud and gives a (low) confidence score |
 
-Two NPCs join by default; add `?npcs=0` to `?npcs=4` to the address for
-fewer or more. NPCs never give the answer away: any line that contains it,
-a word containing it, or a word one or two letters off ("Rudolf" for
-Rudolph) is dropped (`leaks()` in `js/quiz/npc.js`).
+Two random NPCs join by default; add `?npcs=0` to `?npcs=6` to the address
+for fewer or more. Each NPC has its own colour in the feed.
 
-**Scripted or language model.** By default the NPCs use scripted lines. Type
-`/llm` (or add `?llm` to the address) and they write their own lines with a
-small language model running in your browser:
-[WebLLM](https://webllm.mlc.ai/) (Apache-2.0) with Qwen2.5 0.5B Instruct
-(Apache-2.0). It needs a browser with WebGPU (recent Chrome or Edge,
-Safari 26). The model is about 290 MB, downloaded once from Hugging Face and
-then kept by the browser; it runs in a Web Worker (`js/quiz/llm-worker.js`).
-`/llm off` goes back to scripted lines. `/llm <model id>` or `?llm=<model id>`
-tries another model from WebLLM's list, for example
-`Llama-3.2-1B-Instruct-q4f16_1-MLC` (bigger and a bit smarter, but under
-Meta's Llama licence). Model lines that are empty, repeated or off-task are
-swapped for a scripted line.
+**Adding a character.** Each NPC is an `Npc` (`js/quiz/npc.js`) made from a
+character sheet in `js/quiz/characters.js`: a name, a colour, a style (`guess`,
+`hint`, `react` or `fact`), a personality, two example replies in the
+character's voice, WebLLM chat settings (such as `temperature`) and scripted
+lines in Swedish and English. Add a sheet and the character joins the cast;
+nothing else changes. This follows the idea of
+[WebLLM Chat](https://chat.webllm.ai/)'s templates (a name plus context
+messages). With the language model on, each line is one chat request: a system
+message with the personality, the two example questions with the character's
+example replies, and then the real question with its secret answer. Small
+models copy a voice from examples much better than from a description.
+
+NPCs never give the answer away: any line that contains it, a word containing
+it, or a word one or two letters off ("Rudolf" for Rudolph) is dropped
+(`leaks()` in `js/quiz/npc.js`).
+
+**Language model.** In a browser with WebGPU (recent Chrome or Edge,
+Safari 26), the NPCs write their own lines with a small language model that
+runs in the browser: [WebLLM](https://webllm.mlc.ai/) (Apache-2.0) with
+Qwen3 1.7B (Apache-2.0), in a Web Worker (`js/quiz/llm-worker.js`). Phones
+and tablets get Qwen3 0.6B, because 1.7B needs about 2 GB of graphics memory.
+Without WebGPU, the NPCs use scripted lines. Model lines that are empty,
+repeated or off-task are swapped for a scripted line.
+
+The model starts loading as soon as the page opens, with a **loading screen**
+(`js/quiz/loading.js`) and a progress bar; the question waits while it is
+open. The first time, the model is downloaded from Hugging Face (about 1 GB,
+plus the 105 MB translator in Swedish; 0.6B: about 350 MB). WebLLM then keeps
+it in the browser's Cache Storage, so later visits load it from there in a few
+seconds. **Play while it loads** closes the screen (the NPCs use scripted lines
+until the model is ready, and the progress is shown in the feed). **Cancel**
+stops the download, and the model is not loaded on later visits until `/llm`
+(a cancelled download picks up where it stopped). `/llm off` also turns it off
+for good (localStorage `quiz:llm`). `?llm=<model id>` loads another model,
+`?llm=off` skips it.
+
+**Does it fit?** Before downloading, the page checks the browser's storage
+quota (`navigator.storage.estimate()`). Chrome and Edge give a site a large
+share of the disk, and Safari up to 60% of it, but some browsers give only
+1 GB. If the 1.7B model does not fit, the page loads Qwen3 0.6B instead; if
+that does not fit either, the NPCs use scripted lines and the feed says so.
+Once loaded, the page asks the browser to keep the model when space runs low
+(`navigator.storage.persist()`). Browsers may still clear it, for example
+Safari after some weeks without a visit; then it is downloaded again.
+
+`/llm <model id>` or `?llm=<model id>` tries another model from WebLLM's list.
+Bigger models write better lines but take longer to download. These models
+were tried on the six characters (4 questions × 6 characters, English, Chrome
+on an Apple M-series Mac, one run each); a line is usable when it is on-task
+and gives nothing away:
+
+| Model id | Licence | Download | Time per line | Usable lines |
+|----------|---------|----------|---------------|--------------|
+| `Qwen2.5-0.5B-Instruct-q4f16_1-MLC` | Apache-2.0 | 290 MB | 0.3 s | 13 of 24 |
+| `Qwen3-0.6B-q4f16_1-MLC` (phones, tablets) | Apache-2.0 | 350 MB | 0.4 s | 18 of 24 |
+| `gemma3-1b-it-q4f16_1-MLC` | Gemma Terms of Use | 600 MB | 0.5 s | 22 of 24 |
+| `Llama-3.2-1B-Instruct-q4f16_1-MLC` | Llama 3.2 Community License | 710 MB | 0.5 s | 20 of 24 |
+| `Qwen2.5-1.5B-Instruct-q4f16_1-MLC` | Apache-2.0 | 880 MB | 0.7 s | 22 of 24 |
+| `SmolLM2-1.7B-Instruct-q4f16_1-MLC` | Apache-2.0 | 970 MB | 0.7 s | 21 of 24 |
+| `Qwen3-1.7B-q4f16_1-MLC` (default) | Apache-2.0 | 980 MB | 0.7 s | 23 of 24 |
+
+The 0.5B model often names the answer, so many of its lines are dropped. The
+bigger models stay in character and their hints are mostly useful. Gemma and
+Llama come with their makers' own terms (a use policy to follow; Llama also
+asks for "Built with Llama" to be shown), so the site only uses Apache-2.0
+models by default. Qwen3 models are run with thinking turned off. Newer
+Apache-2.0 models in WebLLM's list, such as `Qwen3.5-2B-q4f16_1-MLC`, are not
+tested yet.
 
 **In Swedish**, the model still writes English (it is much better at it), and
 each line is translated by a second small model: Helsinki-NLP's
 [opus-mt-en-sv](https://huggingface.co/Helsinki-NLP/opus-mt-en-sv)
 (Apache-2.0), run by [Transformers.js](https://huggingface.co/docs/transformers.js)
 (Apache-2.0) in a Web Worker (`js/quiz/translate-worker.js`). It is about
-105 MB, downloaded once when `/llm` is used in Swedish, and runs on
+105 MB, downloaded together with the language model in Swedish, and runs on
 WebAssembly, so it needs no WebGPU. A line takes 30–150 ms. The no-spoilers
 check runs on the English line and on its translation, against the answer in
 both languages. Short fragments such as names are translated inside a

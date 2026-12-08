@@ -48,6 +48,22 @@
           <div id="stats-body"></div>
           <p class="stats-hint" data-i18n="statsHint">Pausat. /reset nollställer statistiken, Esc stänger.</p>
         </section>
+        <!-- Shows the progress of the NPCs' language model while it loads
+             (see js/quiz/loading.js). The quiz waits while it is open. -->
+        <section class="loading" id="loading" aria-labelledby="loading-title" data-interactive hidden>
+          <h2 id="loading-title"></h2>
+          <p class="loading-about" id="loading-about"></p>
+          <div class="loading-track" id="loading-track" role="progressbar" aria-labelledby="loading-title"
+               aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+            <div class="loading-bar" id="loading-bar"></div>
+          </div>
+          <p class="loading-status" id="loading-status" aria-live="polite"></p>
+          <div class="loading-buttons">
+            <button type="button" class="primary" id="loading-yes"></button>
+            <button type="button" class="secondary" id="loading-no"></button>
+          </div>
+          <p class="loading-hint" data-i18n="loadingHint">Frågan väntar så länge den här rutan är öppen. /llm off stänger av modellen.</p>
+        </section>
       </div>
       <div class="slot" data-slot="bottom">
         <form class="answer-form" id="answer-form" autocomplete="off">

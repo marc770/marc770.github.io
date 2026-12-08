@@ -1,6 +1,5 @@
 import { getLang, t, topicName } from '../i18n.js';
 import { createBlanks } from './blanks.js';
-import { BOT_FACE } from './npc.js';
 import { createDeck, inLanguage, isClose, isCorrect } from './questions.js';
 import { createSegmentDisplay } from './segments.js';
 import { createStats, renderStats } from './stats.js';
@@ -99,7 +98,7 @@ export function createQuiz({ questions, npcs = [], commands = {} }) {
         if (npcsOn && state === 'asking') npc.start(current);
         if (!npcsOn) npc.stop();
       }
-      post(t(npcsOn ? 'npcsJoined' : 'npcsLeft', { names: npcs.map(botName).join(', ') }), 'system');
+      post(t(npcsOn ? 'npcsJoined' : 'npcsLeft', { names: npcs.map((npc) => npc.label).join(', ') }), 'system');
     } else if (commands[name]) commands[name](arg);
     else if (name === 'help' || name === '') {
       const list = ['stats', 'reset', 'name', 'npc', ...Object.keys(commands)].map((c) => `/${c}`).join(', ');
@@ -177,7 +176,8 @@ export function createQuiz({ questions, npcs = [], commands = {} }) {
     if (who) {
       const name = document.createElement('b');
       name.className = 'who';
-      name.textContent = `${who.bot ? botName(who) : who.name}:`;
+      name.textContent = `${who.label ?? who.name}:`;
+      if (who.color) name.style.color = who.color;
       body.append(name, ' ');
     }
     body.append(text);
@@ -206,7 +206,7 @@ export function createQuiz({ questions, npcs = [], commands = {} }) {
     el.timer.classList.toggle('low', s <= 10);
   }
 
-  if (npcsOn) post(t('npcsIntro', { names: npcs.map(botName).join(', '), them: npcs.length > 1 ? t('them') : npcs[0].name }), 'system');
+  if (npcsOn) post(t('npcsIntro', { names: npcs.map((npc) => npc.label).join(', '), them: npcs.length > 1 ? t('them') : npcs[0].name }), 'system');
   next();
 
   return {
@@ -239,10 +239,6 @@ export function createQuiz({ questions, npcs = [], commands = {} }) {
       }
     },
   };
-}
-
-function botName(npc) {
-  return `${npc.name}\u202f${BOT_FACE}`; // narrow no-break space keeps the face with the name
 }
 
 /** The name set with /name, or null ("Du" / "You" until then). */

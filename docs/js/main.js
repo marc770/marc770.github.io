@@ -2,10 +2,12 @@ import { createScreen } from './engine/screen.js';
 import { startLoop } from './engine/loop.js';
 import { applyStatic, getLang, onLangChange, setLang, t } from './i18n.js';
 import { loadQuestions } from './quiz/questions.js';
-import { DEFAULT_MODEL, loadLlm, pickModel } from './quiz/llm.js';
-import { createBrain, createNpc, pickPersonas } from './quiz/npc.js';
+import { defaultModel, fitsInStorage, loadLlm, modelInfo, pickModel, SMALL_MODEL } from './quiz/llm.js';
+import { createLoadingScreen } from './quiz/loading.js';
+import { pickCharacters } from './quiz/characters.js';
+import { Npc } from './quiz/npc.js';
 import { createQuiz } from './quiz/quiz.js';
-import { loadTranslator, TRANSLATOR_MODEL } from './quiz/translate.js';
+import { loadTranslator, TRANSLATOR_MB, TRANSLATOR_MODEL } from './quiz/translate.js';
 
 // Swedish by default; the SWE / ENG buttons switch (see i18n.js).
 applyStatic();
@@ -34,72 +36,185 @@ const screen = createScreen(document.getElementById('game'));
 const questions = await loadQuestions();
 const params = new URLSearchParams(location.search);
 
-// NPC players (js/quiz/npc.js): two by default, ?npcs=0 to 4 for fewer or more.
-const npcCount = Math.min(4, Number(params.get('npcs') ?? 2) || 0);
-const brain = createBrain(questions);
-const npcs = pickPersonas(npcCount).map((persona) => createNpc({ persona, brain }));
-let llmLoading = false;
+// NPC players: characters from js/quiz/characters.js, played by the Npc class
+// (js/quiz/npc.js). Two by default; ?npcs=0 to 6 for fewer or more. They
+// share the language model and the translator once those are loaded.
+const npcCount = Math.min(6, Number(params.get('npcs') ?? 2) || 0);
+const models = { llm: null, translate: null };
+const LLM_KEY = 'quiz:llm'; // 'off' after /llm off or Cancel on the loading screen
+const npcs = pickCharacters(npcCount).map((character) => new Npc(character, { models, questions }));
+const loading = createLoadingScreen();
+let job = null; // the AbortController of the model being loaded
 let translator = null; // 'loading', or the translate function once ready
 
 const quiz = createQuiz({ questions, npcs, commands: { llm: useLlm } });
-if (params.has('llm')) useLlm(params.get('llm'));
+startLlm();
 
 onLangChange(() => {
   showFlags();
   quiz.setLanguage();
-  if (brain.usingLlm) useTranslatorIfSwedish();
+  loading.render();
+  if (models.llm) useTranslator();
 });
 
 /**
- * /llm: the NPCs write their own lines with a small language model
- * (js/quiz/llm.js). /llm <model id> picks the model, /llm off goes back to
- * scripted lines. In Swedish their lines are translated (js/quiz/translate.js).
+ * Where the browser has WebGPU, the NPCs write their own lines with a small
+ * language model (js/quiz/llm.js). It starts loading at once, with the
+ * loading screen (js/quiz/loading.js): downloaded on the first visit, then
+ * from the browser's cache. Not when it was turned off with /llm off or
+ * Cancel (remembered), or with ?llm=off; ?llm=<model id> picks the model.
+ * Without WebGPU the NPCs use their scripted lines.
+ */
+async function startLlm() {
+  const wanted = params.get('llm');
+  if (!npcs.length || wanted === 'off') return;
+  if (wanted === null && recall() === 'off') return;
+  let model;
+  try {
+    model = await chooseModel(wanted ?? '');
+  } catch {
+    return; // no WebGPU
+  }
+  if (model) loadModels(model);
+  else quiz.say(t('llmNoSpace'));
+}
+
+/**
+ * /llm: the NPCs write their own lines with the language model. /llm <model id>
+ * picks the model, /llm off goes back to scripted lines (and stops a download).
  */
 async function useLlm(arg = '') {
   if (arg === 'off') {
-    brain.setLlm(null);
+    remember('off');
+    if (job) return job.abort(); // loadModels() says it was cancelled
+    models.llm?.unload();
+    models.llm = null;
     return quiz.say(t('llmOff'));
   }
-  if (llmLoading) return;
-  if (brain.usingLlm) return quiz.say(t('llmAlready'));
-  llmLoading = true;
-  const line = quiz.say(t('llmLoading'));
+  if (job) return;
+  if (models.llm) return quiz.say(t('llmAlready'));
+  remember('on');
+  let model;
   try {
-    const model = await pickModel(/^(|1|on|true)$/.test(arg) ? DEFAULT_MODEL : arg);
-    const llm = await loadLlm(model, (progress) => {
-      line.set(t('llmProgress', { model, pct: Math.round(progress * 100) }));
-    });
-    brain.setLlm(llm);
-    line.set(t('llmReady', { model }));
-    useTranslatorIfSwedish();
+    model = await chooseModel(arg);
   } catch (error) {
-    line.set(t('llmFailed', { error: error.message }));
+    return quiz.say(t('llmFailed', { error: error.message }));
+  }
+  if (model) loadModels(model);
+  else quiz.say(t('llmNoSpace'));
+}
+
+/**
+ * The model for /llm <arg> or ?llm=<arg>: the given model id, or this
+ * device's default. If the default does not fit in the browser's storage,
+ * the small model; null if that does not fit either.
+ */
+async function chooseModel(arg) {
+  if (!/^(|1|on|true)$/.test(arg)) return pickModel(arg);
+  const extra = getLang() === 'sv' && !translator ? TRANSLATOR_MB : 0;
+  for (const wanted of [defaultModel(), SMALL_MODEL]) {
+    const model = await pickModel(wanted);
+    if (await fitsInStorage(model, extra)) return model;
+  }
+  return null;
+}
+
+/**
+ * Loads the model (and in Swedish the translator at the same time) with the
+ * loading screen open. The screen can be closed while loading goes on; the
+ * progress is also in the feed.
+ */
+async function loadModels(model) {
+  const controller = new AbortController();
+  job = controller;
+  const { name, mb } = modelInfo(model);
+  const withTranslator = getLang() === 'sv' && !translator;
+  const parts = { llm: 0, translator: 0, downloading: false };
+  const weight = { llm: mb ?? 1000, translator: withTranslator ? TRANSLATOR_MB : 0 };
+  const line = quiz.say(t('llmLoading'));
+  const show = () => {
+    const done = parts.llm * weight.llm + parts.translator * weight.translator;
+    const pct = Math.floor((done / (weight.llm + weight.translator)) * 100);
+    loading.progress(pct, parts.downloading);
+    line.set(t(parts.downloading ? 'llmDownloading' : 'llmStarting', { model: name, pct }));
+  };
+  loading.loading(sizeOf(model), () => useLlm('off'));
+  const translating = withTranslator
+    ? useTranslator(controller.signal, (p) => { parts.translator = p; show(); })
+    : null;
+  try {
+    const llm = await loadLlm(model, ({ progress, downloading }) => {
+      parts.llm = progress;
+      parts.downloading = downloading;
+      show();
+    }, controller.signal);
+    await translating;
+    if (controller.signal.aborted) { // cancelled while the translator was still loading
+      llm.unload();
+      throw controller.signal.reason;
+    }
+    models.llm = llm;
+    line.set(t('llmReady', { model: name }));
+    navigator.storage?.persist?.().catch(() => {}); // ask the browser to keep the model when space runs low
+    useTranslator(); // in case the language changed to Swedish meanwhile
+  } catch (error) {
+    const cancelled = controller.signal.aborted;
+    controller.abort(); // stops the translator too
+    line.set(cancelled ? t('llmCancelled') : t('llmFailed', { error: error.message }));
   } finally {
-    llmLoading = false;
+    if (job === controller) job = null;
+    loading.close();
   }
 }
 
-/** Loads the English → Swedish translator the first time it is needed. */
-async function useTranslatorIfSwedish() {
+/**
+ * Loads the English → Swedish translator once, when the language is Swedish.
+ * Posts its progress to the feed, unless onProgress is given.
+ */
+async function useTranslator(signal, onProgress) {
   if (getLang() !== 'sv' || translator) return;
   translator = 'loading';
-  const line = quiz.say(t('translatorLoading'));
+  const line = onProgress ? null : quiz.say(t('translatorLoading'));
   try {
     const translate = await loadTranslator((progress) => {
-      line.set(t('translatorProgress', { model: TRANSLATOR_MODEL, pct: Math.round(progress * 100) }));
-    });
+      if (onProgress) onProgress(progress);
+      else line.set(t('translatorProgress', { model: TRANSLATOR_MODEL, pct: Math.round(progress * 100) }));
+    }, signal);
     translator = translate;
-    brain.setTranslator(translate);
-    line.set(t('translatorReady', { model: TRANSLATOR_MODEL }));
+    models.translate = translate;
+    line?.set(t('translatorReady', { model: TRANSLATOR_MODEL }));
   } catch (error) {
     translator = null;
-    line.set(t('translatorFailed', { error: error.message }));
+    if (!signal?.aborted) quiz.say(t('translatorFailed', { error: error.message }));
+  }
+}
+
+/** The model's name and download size (plus the translator's in Swedish), for the loading screen. */
+function sizeOf(model) {
+  const { name, mb } = modelInfo(model);
+  return { name, mb: mb && mb + (getLang() === 'sv' && !translator ? TRANSLATOR_MB : 0) };
+}
+
+/** 'off' after /llm off or Cancel, 'on' after /llm, or null. */
+function recall() {
+  try {
+    return localStorage.getItem(LLM_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function remember(choice) {
+  try {
+    localStorage.setItem(LLM_KEY, choice);
+  } catch {
+    // private mode: ask again next time
   }
 }
 
 startLoop({
   update(dt) {
-    quiz.update(dt);
+    if (!loading.open) quiz.update(dt); // the question waits while the loading screen is open
   },
   render() {
     screen.begin();

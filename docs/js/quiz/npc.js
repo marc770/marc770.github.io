@@ -2,167 +2,212 @@ import { topicName } from '../i18n.js';
 import { isCorrect, normalize, shuffle } from './questions.js';
 
 /**
- * NPC players: characters with quirks who chat along with you. None of them
- * is any good at the quiz. Some post wrong guesses, others post reactions and
+ * NPC players: bots with a character who chat along with you. None of them
+ * is any good at the quiz: some post wrong guesses, others post reactions and
  * vague hints. They never give the answer away (see leaks()).
  *
- * In the feed they look like "Kyle 🤖: It's Oslo, obviously." Each NPC says
- * something a few times per question, via a brain: createBrain() below uses
- * scripted lines, or a small language model once one is loaded (see llm.js).
- * The model writes English; in Swedish its lines go through a translator
- * (translate.js), and until that is ready the NPCs use scripted Swedish.
+ * An Npc is made from a character sheet (characters.js). In the feed it
+ * looks like "Kyle 🤖: It's Oslo, obviously." A few times per question it
+ * says something: written by a small language model through WebLLM's chat
+ * API when one is loaded (models.llm, see llm.js), otherwise a scripted
+ * line from the sheet. The model writes English; in Swedish its lines go
+ * through a translator (models.translate, see translate.js).
  */
 export const BOT_FACE = '🤖';
 
-/** style: 'guess' posts wrong answers, 'hint' gives vague clues, 'react' comments. */
-export const PERSONAS = [
-  {
-    name: 'Kyle', style: 'guess',
-    quirk: 'Kyle is loud and overconfident. He is always completely sure, and always wrong.',
-    example: 'Lyon. Obviously.',
-  },
-  {
-    name: 'Mira', style: 'hint',
-    quirk: 'Mira speaks in short, mysterious riddles and likes to drop a vague clue.',
-    example: 'Where lovers lock their hearts on a bridge, there it waits.',
-  },
-  {
-    name: 'Bosse', style: 'react',
-    quirk: 'Bosse is a grumpy old man who complains about every question, but sometimes lets a small hint slip.',
-    example: 'France again? Too many berets and baguettes for my taste.',
-  },
-  {
-    name: 'Saga', style: 'guess',
-    quirk: 'Saga is cheerful and easily confused. She mixes things up and guesses something related but wrong.',
-    example: 'Ooh! Is it Marseille?!',
-  },
+/** The example questions every character answers in its sheet (`examples`). */
+export const EXAMPLE_QUESTIONS = [
+  { q: 'What is the capital of France?', a: 'Paris' },
+  { q: 'Which animal gives us milk?', a: 'Cow' },
 ];
+
+/** What each style asks the model for. */
+const TASKS = {
+  guess: 'Guess the answer, but get it wrong on purpose: name something related that is NOT the secret answer. Reply with your wrong guess in at most six words.',
+  hint: 'Give the player one small, vague clue in at most twelve words. Never say the secret answer.',
+  react: 'React to the question in character in at most twelve words. You may let a tiny hint slip. Never say the secret answer.',
+  fact: 'Share one short fun fact about the secret answer in at most fifteen words. Never say the secret answer.',
+};
 
 const MAX_LINES = 3; // per NPC per question
 
-export function createNpc({ persona, brain }) {
-  let question = null;
-  let elapsed = 0;
-  let plan = []; // seconds into the question at which to say something
-  let said = [];
-  let busy = false; // waiting for the brain
-  let done = true;
+export class Npc {
+  #question = null;
+  #elapsed = 0;
+  #plan = []; // seconds into the question at which to say something
+  #said = []; // lines said on this question
+  #busy = false; // waiting for a line
+  #done = true;
 
-  const npc = {
-    name: persona.name,
-    persona,
-    bot: true,
+  /**
+   * character: a sheet from characters.js. models: { llm, translate },
+   * shared by all NPCs and filled in when loaded. questions: all questions
+   * (for wrong answers from the same topic).
+   */
+  constructor(character, { models, questions }) {
+    this.character = character;
+    this.models = models;
+    this.questions = questions;
+    this.bot = true;
     /** Set by the quiz: called with { kind: 'say' | 'guess', text }. */
-    onLine: () => {},
-    start(q) {
-      question = q;
-      elapsed = 0;
-      said = [];
-      done = false;
-      plan = [];
-      for (let t = rand(4, 14); t < 52 && plan.length < MAX_LINES; t += rand(10, 18)) plan.push(t);
-    },
-    /** No more lines on this question. */
-    stop() {
-      done = true;
-    },
-    update(dt, view) {
-      if (done || busy) return;
-      elapsed += dt;
-      if (!plan.length || elapsed < plan[0]) return;
-      plan.shift();
-      busy = true;
-      const asked = question;
-      Promise.resolve()
-        .then(() => brain.act({ ...view, persona, question: asked, said: [...said] }))
-        .then((line) => {
-          if (asked !== question || done || !line?.text) return;
-          said.push(line.text);
-          npc.onLine(line);
-        })
-        .catch(() => {}) // a brain that fails just stays quiet
-        .finally(() => { busy = false; });
-    },
-  };
-  return npc;
+    this.onLine = () => {};
+  }
+
+  get name() { return this.character.name; }
+  get color() { return this.character.color; }
+  /** "Kyle 🤖" (a narrow no-break space keeps the face with the name). */
+  get label() { return `${this.name} ${BOT_FACE}`; }
+
+  /** A new question: plan when to speak. */
+  start(question) {
+    this.#question = question;
+    this.#elapsed = 0;
+    this.#said = [];
+    this.#done = false;
+    this.#plan = [];
+    for (let t = rand(4, 14); t < 52 && this.#plan.length < MAX_LINES; t += rand(10, 18)) this.#plan.push(t);
+  }
+
+  /** No more lines on this question. */
+  stop() {
+    this.#done = true;
+  }
+
+  /** Called every frame while a question is open. view: { timeLeft, pattern, lang }. */
+  update(dt, view) {
+    if (this.#done || this.#busy) return;
+    this.#elapsed += dt;
+    if (!this.#plan.length || this.#elapsed < this.#plan[0]) return;
+    this.#plan.shift();
+    this.#busy = true;
+    const asked = this.#question;
+    this.line({ ...view, question: asked, said: [...this.#said] })
+      .then((line) => {
+        if (asked !== this.#question || this.#done || !line?.text) return;
+        this.#said.push(line.text);
+        this.onLine(line);
+      })
+      .catch(() => {}) // a failed line is just silence
+      .finally(() => { this.#busy = false; });
+  }
+
+  /**
+   * One line for this moment: from the model if there is one (and a
+   * translator, in Swedish), else scripted. Lines that give the answer away,
+   * repeat or are off-task are dropped.
+   */
+  async line(view) {
+    const { llm, translate } = this.models;
+    if (llm && (view.lang === 'en' || translate)) {
+      try {
+        const line = await this.modelLine(view);
+        // Check the English line, then the translation ("grapes" → "druvor" gives Vindruva away).
+        if (line.text && !leaksAny(line.text, view.question)) {
+          if (view.lang === 'sv') line.text = tidy(await translate(line.text), this.name);
+          const fresh = !view.said.some((said) => similar(said, line.text));
+          if (line.text && fresh && !leaksAny(line.text, view.question)) return line;
+        }
+      } catch { /* fall back to a scripted line */ }
+    }
+    const line = this.scriptedLine(view);
+    return line && !leaksAny(line.text, view.question) ? line : null;
+  }
+
+  /**
+   * The chat for WebLLM: who the character is, its replies to the example
+   * questions (as earlier turns of the chat), then the real question. The
+   * model is told the secret answer so it can hint around it.
+   */
+  messages({ question, pattern, said, lang }) {
+    const { personality, examples = [], style } = this.character;
+    // The model knows English best: ask in English unless the Swedish question is a different one.
+    const { en, sv } = question.item ?? {};
+    const asked = en && !(lang === 'sv' && sv?.adapted) ? en : question;
+    const shown = asked.a === question.a ? pattern : blanksFor(asked.a);
+    const ask = (q, a, blanks, earlier = []) => `Quiz question: ${q}\nSecret answer: ${a}\nThe player sees: ${blanks}\n`
+      + (earlier.length ? `You already said: ${earlier.join(' / ')}\n` : '')
+      + TASKS[style];
+    return [
+      {
+        role: 'system',
+        content: `You are ${this.name}, a character in the chat of a quiz game. ${personality} `
+          + 'Write a single short chat message in English, with no quotes and no name in front.',
+      },
+      ...EXAMPLE_QUESTIONS.flatMap((ex, i) => (examples[i]
+        ? [{ role: 'user', content: ask(ex.q, ex.a, blanksFor(ex.a)) }, { role: 'assistant', content: examples[i] }]
+        : [])),
+      { role: 'user', content: ask(asked.q, asked.a, shown, said) },
+    ];
+  }
+
+  async modelLine(view) {
+    const { style, settings = {} } = this.character;
+    const reply = await this.models.llm.chat(this.messages(view), { temperature: 0.8, max_tokens: 40, ...settings });
+    const text = tidy(reply, this.name);
+    const words = text.split(/\s+/).length;
+    const offTask = style === 'guess' ? words > 8 || !/\p{L}{3}|\d/u.test(text) // a guess, not a story or "Is"
+      : (style === 'hint' && text.endsWith('?')) || words > 20; // a hint, not a question; a line, not a speech
+    return { kind: style === 'guess' ? 'guess' : 'say', text: offTask ? '' : text };
+  }
+
+  /** A line from the sheet: guessers mostly guess, others pick a line that fits this question. */
+  scriptedLine({ question, said, timeLeft, lang = 'en' }) {
+    const { style, lines = {} } = this.character;
+    const sheet = lines[lang] ?? lines.en ?? {};
+    const facts = factsFor(question, timeLeft, lang);
+    const fill = (line) => fillLine(line, facts);
+    const fresh = (list = []) => list.map(fill).filter((text) => text && !said.includes(text));
+    if (style === 'guess') {
+      facts.guess = otherAnswer(question, this.questions, said, lang) || null;
+      const guess = Math.random() < 0.8 ? pick(fresh(sheet.guess)) : null;
+      if (guess) return { kind: 'guess', text: guess };
+      const text = pick(fresh(sheet.say));
+      return text ? { kind: 'say', text } : null;
+    }
+    const text = pick(fresh(sheet[style]));
+    return text ? { kind: 'say', text } : null;
+  }
 }
 
-/** `count` different personas, in random order. */
-export function pickPersonas(count) {
-  return shuffle([...PERSONAS]).slice(0, count);
-}
-
-/**
- * The NPCs' shared brain: scripted lines, or a language model after
- * setLlm(). Model lines that would give the answer away, or that come out
- * empty, are swapped for a scripted line.
- */
-export function createBrain(questions) {
-  let llm = null;
-  let translate = null; // English → Swedish, for model lines
+/** Words the scripted lines can use, in the current language. null: not for this question. */
+function factsFor(question, timeLeft, lang) {
+  const a = question.a.normalize('NFC');
+  const sv = lang === 'sv';
+  const letters = letterCount(a);
+  const v = vowels(a);
+  const late = timeLeft < 30;
   return {
-    setLlm(model) {
-      llm = model;
-    },
-    setTranslator(fn) {
-      translate = fn;
-    },
-    get usingLlm() {
-      return Boolean(llm);
-    },
-    async act(view) {
-      if (llm && (view.lang === 'en' || translate)) {
-        try {
-          const line = await modelLine(llm, view);
-          // Check the English line, then the translation ("grapes" → "druvor" gives Vindruva away).
-          if (line.text && !leaksAny(line.text, view.question)) {
-            if (view.lang === 'sv') line.text = tidy(await translate(line.text), view.persona.name);
-            const fresh = !view.said.some((said) => similar(said, line.text));
-            if (line.text && fresh && !leaksAny(line.text, view.question)) return line;
-          }
-        } catch { /* fall back to a scripted line */ }
-      }
-      const line = scriptedLine(view, questions);
-      return line && !leaksAny(line.text, view.question) ? line : null;
-    },
+    topic: topicName(question.topic).toLowerCase(),
+    letters,
+    vowels: /\p{L}/u.test(a) ? `${v} ${sv ? (v === 1 ? 'vokal' : 'vokaler') : (v === 1 ? 'vowel' : 'vowels')}` : null,
+    start: /^\p{L}/u.test(a) ? (isVowel(a[0]) ? (sv ? 'en vokal' : 'a vowel') : (sv ? 'en konsonant' : 'a consonant')) : null,
+    last: late ? a.slice(-1).toUpperCase() : null,
+    late,
+    double: /(.)\1/iu.test(a),
   };
+}
+
+/** Fills {placeholders}; null if one has no value. Functions get the facts. */
+function fillLine(line, facts) {
+  if (typeof line === 'function') return line(facts) || null;
+  let missing = false;
+  const text = line.replace(/\{(\w+)\}/g, (_, key) => {
+    const value = facts[key];
+    if (value === null || value === undefined || value === '') missing = true;
+    return String(value);
+  });
+  return missing ? null : text;
+}
+
+/** "_ _ _ _ _" for an answer, as the player would see it. */
+function blanksFor(answer) {
+  return [...answer].map((ch) => (/[\p{L}\p{N}]/u.test(ch) ? '_' : ch)).join(' ');
 }
 
 /** Leaks in either language: "Mercury" gives away Merkurius too. */
 function leaksAny(text, question) {
   const { en, sv } = question.item ?? {};
   return [question, en, sv].some((x) => x && leaks(text, x));
-}
-
-const TASKS = {
-  guess: 'Guess the answer, but get it wrong on purpose: name something related that is NOT the secret answer. Reply with your wrong guess in at most six words.',
-  hint: 'Give the player one small, vague clue in at most twelve words. Never say the secret answer.',
-  react: 'React to the question in character in at most twelve words. You may let a tiny hint slip. Never say the secret answer.',
-};
-
-/** A worked example first (small models follow one far better than rules), then the real question. */
-async function modelLine(llm, { persona, question, pattern, said, lang }) {
-  // The model knows English best: ask in English unless the Swedish question is a different one.
-  const { en, sv } = question.item ?? {};
-  const asked = en && !(lang === 'sv' && sv?.adapted) ? en : question;
-  const shown = asked.a === question.a ? pattern : asked.a.replace(/[\p{L}\p{N}]/gu, '_ ').trim();
-  const ask = (q, a, shown, earlier = []) => `Quiz question: ${q}\nSecret answer: ${a}\nThe player sees: ${shown}\n`
-    + (earlier.length ? `You already said: ${earlier.join(' / ')}\n` : '')
-    + TASKS[persona.style];
-  const messages = [
-    {
-      role: 'system',
-      content: `You are ${persona.name}, a character in the chat of a quiz game. ${persona.quirk} `
-        + 'Write a single short chat message in English, with no quotes and no name in front.',
-    },
-    { role: 'user', content: ask('What is the capital of France?', 'Paris', '_ _ _ _ _') },
-    { role: 'assistant', content: persona.example },
-    { role: 'user', content: ask(asked.q, asked.a, shown, said) },
-  ];
-  const text = tidy(await llm.chat(messages, { temperature: 0.8, max_tokens: 40 }), persona.name);
-  const offTask = persona.style === 'hint' ? text.endsWith('?') // a hint, not a question
-    : persona.style === 'guess' && (text.split(/\s+/).length > 8 || !/\p{L}{3}|\d/u.test(text)); // a guess, not a story or "Is"
-  return { kind: persona.style === 'guess' ? 'guess' : 'say', text: offTask ? '' : text };
 }
 
 /** True if two lines share most of their words. */
@@ -213,82 +258,6 @@ function distance(a, b) {
     prev = row;
   }
   return prev[b.length];
-}
-
-/* --- Scripted lines (no model needed) -------------------------------------- */
-
-const SCRIPT = {
-  en: {
-    Kyle: {
-      guess: [(w) => `${w}. Obviously.`, (w) => `It's ${w}, trust me.`, (w) => `${w}! Easy.`, (w) => `${w}. Next question.`],
-      say: ['Too easy.', 'I was born knowing this one.', 'Give me a hard one.'],
-    },
-    Saga: {
-      guess: [(w) => `Ooh, ${w}!`, (w) => `Wait, is it ${w}?!`, (w) => `${w}? No, wait, yes! ${w}!`, (w) => `I'm sure it's ${w}!`],
-      say: ['I knew this one a second ago!', 'Oh no, my brain is soup.', 'Is it lunchtime yet?'],
-    },
-    Mira: {
-      hint: [
-        (a) => (/^\p{L}/u.test(a) ? `It begins with a ${isVowel(a[0]) ? 'vowel' : 'consonant'}…` : null),
-        (a) => (/\p{L}/u.test(a) ? `What you seek holds ${vowels(a)} ${vowels(a) === 1 ? 'vowel' : 'vowels'}.` : null),
-        (a) => (/(.)\1/iu.test(a) ? 'Two twins stand side by side in it.' : 'No letter in it stands next to its twin.'),
-        (a, late) => (late ? `It ends where ${a.slice(-1).toUpperCase()} lives.` : null),
-      ],
-    },
-    Bosse: {
-      react: [
-        (a, late, topic) => `Not ${topic.toLowerCase()} again.`,
-        () => 'Who writes these questions?',
-        () => 'I knew this one yesterday.',
-        (a) => `${letterCount(a)} letters? In my day answers had three.`,
-        () => 'Hmpf. Ask me about the weather instead.',
-        (a, late) => (late ? "Tick tock. I'm not helping." : null),
-      ],
-    },
-  },
-  sv: {
-    Kyle: {
-      guess: [(w) => `${w}. Självklart.`, (w) => `Det är ${w}, lita på mig.`, (w) => `${w}! Lätt.`, (w) => `${w}. Nästa fråga.`],
-      say: ['För lätt.', 'Jag föddes med svaret på den här.', 'Ge mig en svår.'],
-    },
-    Saga: {
-      guess: [(w) => `Åh, ${w}!`, (w) => `Vänta, är det ${w}?!`, (w) => `${w}? Nej, vänta, jo! ${w}!`, (w) => `Jag är säker på att det är ${w}!`],
-      say: ['Jag kunde den för en sekund sen!', 'Åh nej, min hjärna är gröt.', 'Är det lunch snart?'],
-    },
-    Mira: {
-      hint: [
-        (a) => (/^\p{L}/u.test(a) ? `Det börjar med en ${isVowel(a[0]) ? 'vokal' : 'konsonant'}…` : null),
-        (a) => (/\p{L}/u.test(a) ? `Det du söker bär på ${vowels(a)} ${vowels(a) === 1 ? 'vokal' : 'vokaler'}.` : null),
-        (a) => (/(.)\1/iu.test(a) ? 'Två tvillingar står sida vid sida i det.' : 'Ingen bokstav står bredvid sin tvilling.'),
-        (a, late) => (late ? `Det slutar där ${a.slice(-1).toUpperCase()} bor.` : null),
-      ],
-    },
-    Bosse: {
-      react: [
-        (a, late, topic) => `Inte ${topic.toLowerCase()} igen.`,
-        () => 'Vem skriver de här frågorna?',
-        () => 'Jag kunde den här i går.',
-        (a) => `${letterCount(a)} bokstäver? På min tid hade svaren tre.`,
-        () => 'Hmpf. Fråga mig om vädret i stället.',
-        (a, late) => (late ? 'Tick tack. Jag hjälper inte till.' : null),
-      ],
-    },
-  },
-};
-
-function scriptedLine({ persona, question, said, timeLeft, lang = 'en' }, questions) {
-  const script = SCRIPT[lang]?.[persona.name] ?? {};
-  const fresh = (list) => list.filter((t) => t && !said.includes(t));
-  if (persona.style === 'guess') {
-    const wrong = otherAnswer(question, questions, said, lang);
-    if (wrong && Math.random() < 0.8) return { kind: 'guess', text: pick(script.guess)(wrong) };
-    const text = pick(fresh(script.say ?? []));
-    return text ? { kind: 'say', text } : null;
-  }
-  const late = timeLeft < 30;
-  const lines = (script[persona.style] ?? []).map((f) => f(question.a.normalize('NFC'), late, topicName(question.topic)));
-  const text = pick(fresh(lines));
-  return text ? { kind: 'say', text } : null;
 }
 
 /** Another answer from the same topic, as close in length as possible. */
