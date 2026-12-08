@@ -110,14 +110,54 @@ html, body {
 .game-topic {
   display: flex;
   flex-direction: column;
+  align-items: flex-start;
   gap: 6px;
   padding: 7px 11px 8px;
   border: 1px solid var(--line);
   border-radius: 8px;
   background: var(--surface);
   min-width: 0;
+  max-width: 100%;
+  text-align: left;
+  color: inherit;
 }
-.game-topic .topic { margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.game-topic:hover, .game-topic:focus-visible { border-color: var(--line-strong); }
+.game-topic .topic { margin: 0; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.game-topic .topic::after { content: " ▾"; color: var(--faint); transition: color 0.2s; }
+.game-topic:hover .topic::after { color: var(--muted); }
+
+/* The topic menu (js/quiz/topic-menu.js), placed by script under its opener */
+.topic-menu {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  display: none;
+  flex-direction: column;
+  min-width: 180px;
+  max-height: min(80vh, 560px);
+  overflow: auto;
+  padding: 6px;
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  background: var(--bg);
+  color: var(--text);
+  box-shadow: 0 10px 30px rgb(0 0 0 / 0.45);
+  font-size: 0.9em;
+}
+.topic-menu:popover-open, .topic-menu:not([popover]):not([hidden]) { display: flex; }
+.topic-menu-head { margin: 4px 8px 6px; font-size: 0.72em; letter-spacing: 0.1em; text-transform: uppercase; color: var(--faint); }
+.topic-menu button {
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 6px;
+  text-align: left;
+  white-space: nowrap;
+}
+.topic-menu button:hover, .topic-menu button:focus-visible { background: rgb(255 255 255 / 0.06); color: var(--bright); outline: none; }
+.topic-menu button[aria-current="true"] { color: var(--bright); }
+.topic-menu button[aria-current="true"]::after { content: " ✓"; color: var(--good); }
+.topic-menu .random { position: relative; margin-bottom: 9px; color: var(--muted); }
+.topic-menu .random::after { content: ""; position: absolute; left: 10px; right: 10px; bottom: -5px; border-bottom: 1px solid var(--line); }
 .goal { display: flex; gap: 5px; }
 .goal i {
   width: 8px;
@@ -332,6 +372,7 @@ button:focus-visible { outline: 1px solid var(--muted); outline-offset: 2px; }
 .loading-status { margin: 0; color: var(--muted); font-size: 0.85em; font-variant-numeric: tabular-nums; }
 .loading-note { margin: 0; color: var(--faint); font-size: 0.8em; }
 .overlay button { margin-top: 14px; padding: 8px 16px; }
+.overlay-buttons { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
 .loading.done button { visibility: hidden; }
 
 /* The loading screen: the NPCs wake up (js/quiz/loading.js) */

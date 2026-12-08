@@ -3,6 +3,7 @@ import { createBlanks } from './blanks.js';
 import { inLanguage, isClose, isCorrect, shuffle } from './questions.js';
 import { createSegmentDisplay } from './segments.js';
 import { createStats, renderStats } from './stats.js';
+import { createTopicMenu } from './topic-menu.js';
 
 const QUESTION_TIME = 60; // seconds per question
 const PAUSE_AFTER = { correct: 1.4, skipped: 2.2, timeout: 2.6 }; // seconds before the next question
@@ -22,7 +23,9 @@ const GOAL = 5; // correct answers that win a game
  * left) shows the topic and one dot per correct answer; the score panel (top
  * right) shows wrong guesses and the average time of the correct answers.
  * Within a game, a question answered correctly does not come back; missed
- * ones do once the topic runs out.
+ * ones do once the topic runs out. A click on the topic panel (or "Choose
+ * topic" in the summary) opens the topic menu (topic-menu.js) to pick the
+ * next game's topic.
  *
  * NPCs (see npc.js) chat along with you: wrong guesses, reactions and vague
  * hints. Every post shows who sent it: your name (/name to change it) or the
@@ -41,7 +44,7 @@ export function createQuiz({ questions, npcs = [], commands = {} }) {
     question: $('question'), hint: $('hint'), feed: $('feed'), form: $('answer-form'),
     input: $('answer'), skip: $('skip'),
     stats: $('stats'), statsBody: $('stats-body'), statsClose: $('stats-close'),
-    goal: $('goal'), scoreWrong: $('score-wrong'), scoreAvg: $('score-avg'),
+    topicButton: $('topic-button'), goal: $('goal'), scoreWrong: $('score-wrong'), scoreAvg: $('score-avg'),
     over: $('game-over'), overTopic: $('game-over-topic'), overGoal: $('game-over-goal'),
     overStats: $('game-over-stats'), newGame: $('new-game'),
   };
@@ -94,6 +97,16 @@ export function createQuiz({ questions, npcs = [], commands = {} }) {
     el.input.focus({ preventScroll: true });
   });
   el.newGame.addEventListener('click', () => newGame());
+  createTopicMenu({
+    menu: $('topic-menu'),
+    openers: [el.topicButton, $('pick-topic')],
+    topics: () => playableTopics()
+      .map((id) => ({ id, name: topicName(id) }))
+      .sort((a, b) => a.name.localeCompare(b.name, getLang())),
+    current: () => game?.topic,
+    restarting: () => state !== 'over' && game.right > 0,
+    onPick: (topic) => newGame(topic),
+  });
   el.statsClose.addEventListener('click', () => showStats(false));
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && !el.stats.hidden) showStats(false);
@@ -133,14 +146,23 @@ export function createQuiz({ questions, npcs = [], commands = {} }) {
     el.input.focus({ preventScroll: true });
   }
 
-  /** A new game: a topic other than the last game's, with enough questions. */
-  function newGame() {
+  /** Topics with enough questions in this language for a game. */
+  function playableTopics() {
     const all = inLanguage(questions, getLang());
     const count = (topic) => all.filter((q) => q.topic === topic).length;
-    const topics = [...new Set(all.map((q) => q.topic))].filter((topic) => count(topic) >= GOAL * 2);
-    const others = topics.filter((topic) => topic !== game?.topic);
+    return [...new Set(all.map((q) => q.topic))].filter((topic) => count(topic) >= GOAL * 2);
+  }
+
+  /**
+   * A new game with `topic`, or a random topic other than the last game's.
+   * The question on screen, if any, is dropped and not counted.
+   */
+  function newGame(topic = null) {
+    const topics = playableTopics();
+    const others = topics.filter((x) => x !== game?.topic);
     const list = others.length ? others : topics;
-    game = { topic: list[Math.floor(Math.random() * list.length)], solved: new Set(), right: 0, wrong: 0, missed: 0, seconds: 0, times: [] };
+    topic ??= list[Math.floor(Math.random() * list.length)];
+    game = { topic, solved: new Set(), right: 0, wrong: 0, missed: 0, seconds: 0, times: [] };
     pile = [];
     el.over.hidden = true;
     showScore();
@@ -261,7 +283,8 @@ export function createQuiz({ questions, npcs = [], commands = {} }) {
     el.topic.textContent = topicName(game.topic);
     if (el.goal.children.length !== GOAL) el.goal.replaceChildren(...Array.from({ length: GOAL }, () => document.createElement('i')));
     [...el.goal.children].forEach((dot, i) => dot.classList.toggle('on', i < game.right)); // only a new dot pops
-    el.goal.setAttribute('aria-label', t('goalLabel', { n: game.right, goal: GOAL }));
+    el.topicButton.setAttribute('aria-label', `${topicName(game.topic)}, ${t('goalLabel', { n: game.right, goal: GOAL })}. ${t('pickTopic')}`);
+    el.topicButton.title = t('pickTopic');
     el.scoreWrong.textContent = String(game.wrong);
     el.scoreAvg.textContent = game.times.length ? seconds(average(game.times)) : '–';
   }

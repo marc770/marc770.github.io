@@ -33,6 +33,7 @@ docs/
   js/quiz/questions.js  loads questions, picks random topics, checks answers
   js/quiz/segments.js the seven-segment timer digits (SVG)
   js/quiz/stats.js    records every question's result; the /stats panel
+  js/quiz/topic-menu.js  the topic menu that opens from the topic panel
   js/ui.js            helper to add things to the overlay slots
   js/engine/
     loop.js           fixed 60 Hz update + render each frame
@@ -58,7 +59,14 @@ and the average time of the correct answers (**Snitt**). After the fifth
 correct answer, a summary shows the time played, wrong guesses, average and
 fastest answer (and missed questions, if any); **Nytt ämne** (New topic), the
 button next to the answer box or Enter starts the next game. The timer waits
-while the summary is open. Within a game, a question you answered correctly
+while the summary is open.
+
+**To choose the topic**, click the topic panel (it has a small ▾) or **Välj
+ämne** (Choose topic) in the summary. A short list opens with **Slumpa ämne**
+(Random topic) and every topic; the current one has a ✓. Picking one starts a
+new game with that topic. If you already have correct answers in the game, the
+list says it starts over. Esc or a click outside closes the list; the arrow
+keys move in it. Within a game, a question you answered correctly
 does not come back; missed ones come back once the topic's other questions are
 used. Every topic has 10 to 12 questions (Capitals and Countries have
 hundreds).

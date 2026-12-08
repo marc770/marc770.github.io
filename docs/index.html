@@ -19,11 +19,13 @@
          and anything with the data-interactive attribute. -->
     <div class="ui" id="ui">
       <div class="slot" data-slot="top-left">
-        <!-- This game's topic, and a dot per correct answer: 5 wins (see js/quiz/quiz.js). -->
-        <section class="game-topic" aria-label="Ämne" data-i18n-aria-label="topicLabel">
+        <!-- This game's topic, and a dot per correct answer: 5 wins (see js/quiz/quiz.js).
+             A click opens the topic menu (js/quiz/topic-menu.js). -->
+        <button type="button" class="game-topic" id="topic-button" popovertarget="topic-menu">
           <span class="topic" id="topic" data-i18n="loading">Laddar…</span>
-          <span class="goal" id="goal" role="img"></span>
-        </section>
+          <span class="goal" id="goal"></span>
+        </button>
+        <div class="topic-menu" id="topic-menu" popover data-interactive></div>
       </div>
       <div class="slot" data-slot="top">
         <div class="timer" id="timer" role="timer"></div>
@@ -74,7 +76,10 @@
           <div class="goal big" aria-hidden="true"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i></div>
           <h2 id="game-over-goal"></h2>
           <dl class="game-over-stats" id="game-over-stats"></dl>
-          <button type="button" class="primary" id="new-game" data-i18n="newTopic">Nytt ämne</button>
+          <div class="overlay-buttons">
+            <button type="button" class="primary" id="new-game" data-i18n="newTopic">Nytt ämne</button>
+            <button type="button" class="secondary" id="pick-topic" popovertarget="topic-menu" data-i18n="pickTopic">Välj ämne</button>
+          </div>
         </section>
       </div>
       <div class="slot" data-slot="bottom">
