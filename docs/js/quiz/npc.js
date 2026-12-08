@@ -8,22 +8,34 @@ import { isCorrect, normalize, shuffle } from './questions.js';
  *
  * An Npc is made from a character sheet (characters.js). In the feed it
  * looks like "Kyle 🤖: It's Oslo, obviously." A few times per question it
- * says something: written by a small language model through WebLLM's chat
- * API when one is loaded (models.llm, see llm.js), otherwise a scripted
- * line from the sheet. The model writes English; in Swedish its lines go
- * through a translator (models.translate, see translate.js).
+ * says something, and it answers the player's posts (reply(), see
+ * banter.js): written by a small language model through WebLLM's chat API
+ * when one is loaded (models.llm, see llm.js), otherwise a scripted line
+ * from the sheet. A model that writes Swedish well (llm.languages) writes
+ * Swedish lines itself; otherwise it writes English and the lines go through
+ * a translator (models.translate, see translate.js).
  */
 export const BOT_FACE = '🤖';
 
-/** The example questions every character answers in its sheet (`examples`). */
+/** The example questions every character answers in its sheet (`examples`), per language. */
 export const EXAMPLE_QUESTIONS = [
-  { q: 'What is the capital of France?', a: 'Paris' },
-  { q: 'Which animal gives us milk?', a: 'Cow' },
+  { en: { q: 'What is the capital of France?', a: 'Paris' }, sv: { q: 'Vad är huvudstaden i Frankrike?', a: 'Paris' } },
+  { en: { q: 'Which animal gives us milk?', a: 'Cow' }, sv: { q: 'Vilket djur ger oss mjölk?', a: 'Ko' } },
 ];
+
+export const LANGUAGE_NAMES = { en: 'English', sv: 'Swedish' };
+
+/** What the model is told about a post of the player's (see reply()). */
+const SITUATIONS = {
+  chat: 'That is not an answer to the quiz question. Tease the player a little and nudge them back to the quiz.',
+  nag: 'The player has written {n} things in a row that are not answers. Tell them off in character and get them back to the quiz.',
+  mention: 'The player is talking to you. Answer them in character.',
+  wrong: 'That is a wrong answer to the quiz question.',
+};
 
 /** What each style asks the model for. */
 const TASKS = {
-  guess: 'Guess the answer, but get it wrong on purpose: name something related that is NOT the secret answer. Reply with your wrong guess in at most six words.',
+  guess: 'Guess the answer, but get it wrong on purpose: name something related that is NOT the secret answer. Reply with your wrong guess in at most eight words.',
   hint: 'Give the player one small, vague clue in at most twelve words. Never say the secret answer.',
   react: 'React to the question in character in at most twelve words. You may let a tiny hint slip. Never say the secret answer.',
   fact: 'Share one short fun fact about the secret answer in at most fifteen words. Never say the secret answer.',
@@ -98,12 +110,13 @@ export class Npc {
    */
   async line(view) {
     const { llm, translate } = this.models;
-    if (llm && (view.lang === 'en' || translate)) {
+    const direct = llm?.languages?.includes(view.lang);
+    if (llm && (direct || translate)) {
       try {
-        const line = await this.modelLine(view);
+        const line = await this.modelLine(view, direct ? view.lang : 'en');
         // Check the English line, then the translation ("grapes" → "druvor" gives Vindruva away).
         if (line.text && !leaksAny(line.text, view.question)) {
-          if (view.lang === 'sv') line.text = tidy(await translate(line.text), this.name);
+          if (!direct) line.text = tidy(await translate(line.text), this.name);
           const fresh = !view.said.some((said) => similar(said, line.text));
           if (line.text && fresh && !leaksAny(line.text, view.question)) return line;
         }
@@ -113,40 +126,88 @@ export class Npc {
     return line && !leaksAny(line.text, view.question) ? line : null;
   }
 
+  /** "You are Kyle, …": who the character is, and the language to write in. */
+  system(write) {
+    return `You are ${this.name}, a character in the chat of a quiz game. ${this.character.personality} `
+      + `Write a single short chat message in ${LANGUAGE_NAMES[write]}, with no quotes and no name in front.`;
+  }
+
   /**
    * The chat for WebLLM: who the character is, its replies to the example
    * questions (as earlier turns of the chat), then the real question. The
-   * model is told the secret answer so it can hint around it.
+   * model is told the secret answer so it can hint around it. write: the
+   * language the model writes in.
    */
-  messages({ question, pattern, said, lang }) {
-    const { personality, examples = [], style } = this.character;
-    // The model knows English best: ask in English unless the Swedish question is a different one.
-    const asked = modelQuestion(question, lang);
+  messages({ question, pattern, said, lang }, write = 'en') {
+    const { style } = this.character;
+    const examples = examplesIn(this.character.examples, write);
+    // In English, ask in English unless the Swedish question is a different one.
+    const asked = write === 'en' ? modelQuestion(question, lang) : question;
     const shown = asked.a === question.a ? pattern : blanksFor(asked.a);
     const ask = (q, a, blanks, earlier = []) => `Quiz question: ${q}\nSecret answer: ${a}\nThe player sees: ${blanks}\n`
       + (earlier.length ? `You already said: ${earlier.join(' / ')}\n` : '')
-      + TASKS[style];
+      + TASKS[style] + (write === 'en' ? '' : ` Write in ${LANGUAGE_NAMES[write]}.`);
     return [
-      {
-        role: 'system',
-        content: `You are ${this.name}, a character in the chat of a quiz game. ${personality} `
-          + 'Write a single short chat message in English, with no quotes and no name in front.',
-      },
-      ...EXAMPLE_QUESTIONS.flatMap((ex, i) => (examples[i]
-        ? [{ role: 'user', content: ask(ex.q, ex.a, blanksFor(ex.a)) }, { role: 'assistant', content: examples[i] }]
-        : [])),
+      { role: 'system', content: this.system(write) },
+      ...EXAMPLE_QUESTIONS.flatMap((ex, i) => {
+        const x = ex[write] ?? ex.en;
+        return examples[i] ? [{ role: 'user', content: ask(x.q, x.a, blanksFor(x.a)) }, { role: 'assistant', content: examples[i] }] : [];
+      }),
       { role: 'user', content: ask(asked.q, asked.a, shown, said) },
     ];
   }
 
-  async modelLine(view) {
+  async modelLine(view, write) {
     const { style, settings = {} } = this.character;
-    const reply = await this.models.llm.chat(this.messages(view), { temperature: 0.8, max_tokens: 40, ...settings });
+    const reply = await this.models.llm.chat(this.messages(view, write), { temperature: 0.8, max_tokens: 40, ...settings });
     const text = tidy(reply, this.name);
     const words = text.split(/\s+/).length;
-    const offTask = style === 'guess' ? words > 8 || !/\p{L}{3}|\d/u.test(text) // a guess, not a story or "Is"
+    const offTask = style === 'guess' ? words > 10 || !/\p{L}{3}|\d/u.test(text) // a guess, not a story or "Is"
       : (style === 'hint' && text.endsWith('?')) || words > 20; // a hint, not a question; a line, not a speech
     return { kind: style === 'guess' ? 'guess' : 'say', text: offTask ? '' : text };
+  }
+
+  /**
+   * A reply to the player's post. view: { question, post, kind, streak, lang,
+   * player }; kind: chat, nag, mention, wrong, close or right (see banter.js).
+   * The model writes replies to chat, nag, mention and wrong; it is not told
+   * the answer. Close and right answers get a scripted reply, at once.
+   */
+  async reply(view) {
+    const { llm, translate } = this.models;
+    const direct = llm?.languages?.includes(view.lang);
+    if (llm && SITUATIONS[view.kind] && (direct || translate)) {
+      try {
+        const write = direct ? view.lang : 'en';
+        const { settings = {} } = this.character;
+        let text = tidy(await llm.chat(this.replyMessages(view, write), { ...settings, temperature: 0.8, max_tokens: 48 }), this.name);
+        if (text && text.split(/\s+/).length <= 25 && !leaksAny(text, view.question)) {
+          if (!direct) text = tidy(await translate(text), this.name);
+          if (text && !leaksAny(text, view.question)) return { kind: 'say', text };
+        }
+      } catch { /* fall back to a scripted reply */ }
+    }
+    const sheet = (this.character.lines[view.lang] ?? this.character.lines.en).reply ?? {};
+    const facts = { post: shorten(view.post), name: view.player };
+    const text = pick((sheet[view.kind] ?? sheet.chat ?? []).map((line) => fillLine(line, facts)).filter(Boolean));
+    return text && !leaksAny(text, view.question) ? { kind: 'say', text } : null;
+  }
+
+  /** The chat for a reply: the character, its example replies, then what the player wrote. */
+  replyMessages({ question, post, kind, streak }, write) {
+    const language = LANGUAGE_NAMES[write];
+    const said = (q, text, k, n = 1) => `Quiz question: ${q}\nThe player wrote in the chat: "${text}"\n`
+      + `${SITUATIONS[k].replace('{n}', n)} Reply in ${language}, in at most fifteen words. Never give the answer to the quiz question.`;
+    const example = (EXAMPLE_QUESTIONS[0][write] ?? EXAMPLE_QUESTIONS[0].en).q;
+    const asked = write === 'en' ? (question.item?.en ?? question) : question;
+    return [
+      { role: 'system', content: this.system(write) },
+      ...(this.character.replies?.[write] ?? []).flatMap(([text, k, reply]) => [
+        { role: 'user', content: said(example, text, k) },
+        { role: 'assistant', content: reply },
+      ]),
+      { role: 'user', content: said(asked.q, post.slice(0, 120), kind, streak) },
+    ];
   }
 
   /** A line from the sheet: guessers mostly guess, others pick a line that fits this question. */
@@ -175,6 +236,17 @@ export class Npc {
 export function modelQuestion(question, lang) {
   const { en, sv } = question.item ?? {};
   return en && !(lang === 'sv' && sv?.adapted) ? en : question;
+}
+
+/** A character's examples in a language: { en: [...], sv: [...] }, or one list (English). */
+function examplesIn(examples = [], lang) {
+  return Array.isArray(examples) ? examples : examples[lang] ?? examples.en ?? [];
+}
+
+/** The player's post, short enough to quote: "a very long messa…". */
+function shorten(text) {
+  const t = text.trim();
+  return t.length > 28 ? `${t.slice(0, 27)}…` : t;
 }
 
 /** Words the scripted lines can use, in the current language. null: not for this question. */

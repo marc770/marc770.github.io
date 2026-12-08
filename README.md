@@ -27,8 +27,9 @@ docs/
   js/quiz/blanks.js   the answer as blanks (_ A _ _ _), with letters shown as time runs out
   js/quiz/npc.js      the Npc class: when an NPC speaks, its prompt, the no-spoilers check
   js/quiz/hint.js     the hint button: the model's hints, and hints from the answer itself
+  js/quiz/banter.js   NPCs answering your posts: is it an answer or chat, who replies
   js/quiz/characters.js  the NPC cast: one character sheet per NPC
-  js/quiz/llm.js      the NPCs' in-browser language model (WebLLM, /llm)
+  js/quiz/llm.js      the in-browser language model for NPCs and hints (WebLLM, /llm)
   js/quiz/loading.js  the loading screen: the NPCs wake up while the model loads
   js/quiz/translate.js  English → Swedish for the model's NPC lines (Transformers.js)
   js/quiz/questions.js  loads questions, picks random topics, checks answers
@@ -90,9 +91,9 @@ the feed in yellow; so does typing `?` or `/tips` (`/hint`) in the answer
 box. A hint is not a wrong guess, but the summary counts them. Up to 3 per
 question:
 
-1. A clue written by the language model (see below), such as "A German
-   composer who wrote over 100 works" for Beethoven, in Swedish through the
-   translator.
+1. A clue written by the language model (see below), such as "Det var ett
+   litet skepp som seglade över Atlanten." for the Mayflower. Gemma writes it
+   in Swedish itself; a Qwen model writes English for the translator.
 2. A hint from the answer itself, which is always right: for a number, odd or
    even and then a range ("between 5 and 10"); otherwise the first letter,
    then the last, then one in the middle.
@@ -102,8 +103,8 @@ A clue from the model is dropped if it gives the answer away (the same check
 as the NPCs, plus number words: "five" for 5), mostly repeats the question,
 or has a sum that is wrong ("7 × 8 = 54"). Then, or without the model, the
 hint comes from the answer instead. The model is small, so a clue can still
-be wrong about the facts ("an Austrian general" for Napoleon); the hint from
-the answer is there for that. Letter hints never tell more than half of the
+be wrong about the facts, Qwen3 1.7B more often than Gemma 4 E2B ("an
+Austrian general" for Napoleon); the hint from the answer is there for that. Letter hints never tell more than half of the
 letters, so a one-letter answer has no letter hint.
 
 Each question
@@ -137,21 +138,36 @@ it: `You: Oslo`, or `Kyle 🤖: Lyon. Obviously.` for an NPC.
 
 | NPC | Quirk |
 |-----|-------|
-| Kyle 🤖  | overconfident; always sure, always wrong (wrong guesses, marked ✗) |
-| Saga 🤖  | cheerful and confused; guesses something related but wrong |
-| Mira 🤖  | speaks in riddles; drops vague clues (vowels, first and last letter) |
-| Bosse 🤖 | grumpy; complains about the question, sometimes lets a hint slip |
-| Nils 🤖  | retired professor; shares a fun fact about the answer, never the answer |
-| Pixel 🤖 | polite robot; computes out loud and gives a (low) confidence score |
+| Kyle 🤖  | overconfident; always sure, always wrong (wrong guesses, marked ✗), brags about quiz titles he made up |
+| Saga 🤖  | cheerful and scatterbrained; guesses something related but wrong, thinks about snacks and her cat |
+| Mira 🤖  | fortune teller; speaks in riddles, reads the stars, drops vague clues (vowels, first and last letter) |
+| Bosse 🤖 | grumpy old man; complains about the question, young people and technology, sometimes lets a hint slip |
+| Nils 🤖  | long-winded retired professor; fun facts and anecdotes about old colleagues, never the answer |
+| Pixel 🤖 | polite robot; computes out loud, gives a (low) confidence score, takes idioms literally |
 
 Two random NPCs join by default; add `?npcs=0` to `?npcs=6` to the address
 for fewer or more. Each NPC has its own colour in the feed.
 
+**They answer you** (`js/quiz/banter.js`). A post that is not the right answer
+is either an answer (wrong: marked ✗ and counted) or chat: a greeting or
+"no idea" ("hej", "lol", "ingen aning"), keyboard mashing ("asdfgh"), only
+emoji, a sentence much longer than the answer, or a question to the chat.
+Chat is shown without ✗ and does not count as a wrong guess. When you chat,
+an NPC always answers and tries to get you back to the quiz; after three chat
+posts in a row on one question, they tell you off. Name an NPC ("Kyle du är
+dum") and that NPC answers. After a wrong answer an NPC answers about one time
+in three, after a close one more often, and after a right one half the time
+(at most one such reply per 6 seconds). With the language model on, the NPC
+writes its reply (it is not told the answer, and the reply goes through the
+same no-spoilers check); without it, and after right or close answers, it
+picks a reply from its sheet.
+
 **Adding a character.** Each NPC is an `Npc` (`js/quiz/npc.js`) made from a
 character sheet in `js/quiz/characters.js`: a name, a colour, a style (`guess`,
-`hint`, `react` or `fact`), a personality, two example replies in the
-character's voice, WebLLM chat settings (such as `temperature`) and scripted
-lines in Swedish and English. Add a sheet and the character joins the cast;
+`hint`, `react` or `fact`), a personality, per language two example lines in
+the character's voice and two example replies to the player, WebLLM chat
+settings (such as `temperature`) and scripted lines and replies in Swedish and
+English. Add a sheet and the character joins the cast;
 nothing else changes. This follows the idea of
 [WebLLM Chat](https://chat.webllm.ai/)'s templates (a name plus context
 messages). With the language model on, each line is one chat request: a system
@@ -164,10 +180,20 @@ it, or a word one or two letters off ("Rudolf" for Rudolph) is dropped
 (`leaks()` in `js/quiz/npc.js`).
 
 **Language model.** In a browser with WebGPU (recent Chrome or Edge,
-Safari 26), the NPCs write their own lines with a small language model that
-runs in the browser: [WebLLM](https://webllm.mlc.ai/) (Apache-2.0) with
-Qwen3 1.7B (Apache-2.0), in a Web Worker (`js/quiz/llm-worker.js`). Phones
-and tablets get Qwen3 0.6B, because 1.7B needs about 2 GB of graphics memory.
+Safari 26), the NPCs write their own lines and replies, and the hint button
+its clues, with a small language model that runs in the browser:
+[WebLLM](https://webllm.mlc.ai/) (Apache-2.0), in a Web Worker
+(`js/quiz/llm-worker.js`). The model depends on the device
+(`modelChoices()` in `js/quiz/llm.js`):
+
+- Computers with 8 GB of memory or more: Gemma 4 E2B (Apache-2.0), about
+  2.8 GB to download and 3.4 GB of graphics memory. It writes good Swedish
+  itself, so it needs no translator.
+- Computers with less memory (`navigator.deviceMemory`, which only Chrome and
+  Edge report), or when Gemma does not load (too little graphics memory, say):
+  Qwen3 1.7B (Apache-2.0), about 1 GB and 2 GB of graphics memory.
+- Phones and tablets: Qwen3 0.6B (Apache-2.0), about 350 MB.
+
 Without WebGPU, the NPCs use scripted lines. Model lines that are empty,
 repeated or off-task are swapped for a scripted line.
 
@@ -182,8 +208,9 @@ model is ready, and the feed says "NPC:erna vaknar… 42 %"). The question waits
 while the screen is open. With `prefers-reduced-motion`, nothing moves but the
 rings. Errors go to the browser console, not the feed.
 
-The first time, the model is downloaded from Hugging Face (about 1 GB, plus the
-105 MB translator in Swedish; 0.6B: about 350 MB). WebLLM then keeps it in the
+The first time, the model is downloaded from Hugging Face (Gemma 4 E2B: about
+2.8 GB; Qwen3 1.7B: about 1 GB, plus the 105 MB translator in Swedish; 0.6B:
+about 350 MB, plus the translator). WebLLM then keeps it in the
 browser's Cache Storage, so later visits load it from there in a few seconds.
 `/llm off` turns the model off for good (localStorage `quiz:llm`), also during
 a download, and `/llm` turns it on again (a stopped download picks up where it
@@ -192,8 +219,8 @@ stopped). `?llm=<model id>` loads another model, `?llm=off` skips it.
 **Does it fit?** Before downloading, the page checks the browser's storage
 quota (`navigator.storage.estimate()`). Chrome and Edge give a site a large
 share of the disk, and Safari up to 60% of it, but some browsers give only
-1 GB. If the 1.7B model does not fit, the page loads Qwen3 0.6B instead; if
-that does not fit either, the NPCs use scripted lines and the feed says so.
+1 GB. The page loads the first model of the device's list that fits; if none
+fits, the NPCs use scripted lines and the feed says so.
 Once loaded, the page asks the browser to keep the model when space runs low
 (`navigator.storage.persist()`). Browsers may still clear it, for example
 Safari after some weeks without a visit; then it is downloaded again.
@@ -215,19 +242,36 @@ and gives nothing away:
 | `Qwen3-1.7B-q4f16_1-MLC` (default) | Apache-2.0 | 980 MB | 0.7 s | 23 of 24 |
 
 The 0.5B model often names the answer, so many of its lines are dropped. The
-bigger models stay in character and their hints are mostly useful. Gemma and
+bigger models stay in character and their hints are mostly useful. Gemma 3 and
 Llama come with their makers' own terms (a use policy to follow; Llama also
 asks for "Built with Llama" to be shown), so the site only uses Apache-2.0
-models by default. Qwen3 models are run with thinking turned off. Newer
-Apache-2.0 models in WebLLM's list, such as `Qwen3.5-2B-q4f16_1-MLC`, are not
-tested yet.
+models by default; Gemma 4 is Apache-2.0. Qwen3 models are run with thinking
+turned off; Gemma 4 does not think unless asked.
 
-**In Swedish**, the model still writes English (it is much better at it), and
-each line is translated by a second small model: Helsinki-NLP's
+A second round compared bigger Apache-2.0 models for hints and Swedish:
+12 questions with a hint in English and one written directly in Swedish, and
+24 Swedish replies to player posts ("hej hej", "asdfghjk", "Kyle du är dum",
+a wrong answer; 4 characters). A leak is a line that names the answer; the
+game drops it, so a leak costs a line, not the answer.
+
+| Model id | Download | Leaks: hints in English, in Swedish, replies | Time per line | Swedish written by the model |
+|----------|----------|-------|---------------|---------|
+| `Qwen3-1.7B-q4f16_1-MLC` | 980 MB | 2 of 12, 6 of 12, 5 of 24 | 0.9 s | poor: broken words and grammar |
+| `Qwen3.5-2B-q4f16_1-MLC` | 1.1 GB | 4 of 12, 3 of 12, 3 of 24 | 1.3 s | poor, sometimes Chinese characters |
+| `Qwen3.5-4B-q4f16_1-MLC` | 2.4 GB | 1 of 12, 1 of 12, 7 of 24 | 2.5 s | understandable, many grammar errors |
+| `gemma-4-E2B-it-q4f16_1-MLC` (computers) | 2.8 GB | 1 of 12, 2 of 12, 0 of 24 | 1.9 s | good, few errors |
+
+Qwen3.5 4B and Gemma 4 E2B get most facts in their hints right; Qwen3 1.7B
+often makes them up ("an Austrian general" for Napoleon). Gemma's Swedish is
+good enough to skip the translator, so it is the model for computers.
+
+**In Swedish**, Gemma 4 E2B writes Swedish itself. The Qwen models write
+English (they are much better at it than at Swedish), and each line is
+translated by a second small model: Helsinki-NLP's
 [opus-mt-en-sv](https://huggingface.co/Helsinki-NLP/opus-mt-en-sv)
 (Apache-2.0), run by [Transformers.js](https://huggingface.co/docs/transformers.js)
 (Apache-2.0) in a Web Worker (`js/quiz/translate-worker.js`). It is about
-105 MB, downloaded together with the language model in Swedish, and runs on
+105 MB, downloaded together with a Qwen model in Swedish, and runs on
 WebAssembly, so it needs no WebGPU. A line takes 30–150 ms. The no-spoilers
 check runs on the English line and on its translation, against the answer in
 both languages. Until the translator is ready, the NPCs use their scripted

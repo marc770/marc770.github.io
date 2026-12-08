@@ -3,34 +3,56 @@
  * (Apache-2.0, https://webllm.mlc.ai/), loaded from a CDN, and it runs in a
  * Web Worker so the quiz stays smooth. It needs WebGPU.
  *
- * The default model is Qwen3 1.7B (Apache-2.0): about 1 GB to download once,
- * then cached by the browser. Phones and tablets get Qwen3 0.6B (about
- * 350 MB), because the bigger one needs about 2 GB of graphics memory.
- * ?llm=<model id> or /llm <model id> picks another model from WebLLM's list.
+ * Computers get Gemma 4 E2B (Apache-2.0): about 2.8 GB to download once,
+ * then cached by the browser, and about 3.4 GB of graphics memory. It writes
+ * good Swedish, so it needs no translator. If it does not load, or the
+ * computer has less than 8 GB of memory, Qwen3 1.7B (Apache-2.0, about 1 GB),
+ * which writes English for the translator. Phones and tablets get Qwen3 0.6B
+ * (about 350 MB). ?llm=<model id> or /llm <model id> picks another model
+ * from WebLLM's list.
  */
 export const WEBLLM_URL = 'https://esm.run/@mlc-ai/web-llm@0.2.89'; // also in llm-worker.js
+export const BIG_MODEL = 'gemma-4-E2B-it-q4f16_1-MLC';
 export const DEFAULT_MODEL = 'Qwen3-1.7B-q4f16_1-MLC';
 export const SMALL_MODEL = 'Qwen3-0.6B-q4f16_1-MLC';
 
-/** Names and download sizes (MB) for the loading screen. */
+/**
+ * Names and download sizes (MB) for the loading screen, and the languages a
+ * model writes well (English only if not given): in the others, the NPCs'
+ * lines go through the translator (translate.js).
+ */
 const MODELS = {
+  'gemma-4-E2B-it': { name: 'Gemma 4 E2B', mb: 2831, languages: ['en', 'sv'] },
   'Qwen3-1.7B': { name: 'Qwen3 1.7B', mb: 984 },
   'Qwen3-0.6B': { name: 'Qwen3 0.6B', mb: 352 },
+  'Qwen3.5-4B': { name: 'Qwen3.5 4B', mb: 2390 },
   'Qwen3.5-2B': { name: 'Qwen3.5 2B', mb: 1083 },
   'Qwen3.5-0.8B': { name: 'Qwen3.5 0.8B', mb: 447 },
   'Qwen2.5-1.5B-Instruct': { name: 'Qwen2.5 1.5B', mb: 880 },
   'Qwen2.5-0.5B-Instruct': { name: 'Qwen2.5 0.5B', mb: 290 },
 };
 
-/** The model for this device: the small one on touch screens (phones, tablets). */
-export function defaultModel() {
-  return matchMedia('(pointer: coarse)').matches ? SMALL_MODEL : DEFAULT_MODEL;
+/**
+ * The models to try on this device, best first: the small one on touch
+ * screens (phones, tablets); on computers the big one when the computer has
+ * 8 GB of memory or more (navigator.deviceMemory, Chrome and Edge only;
+ * other browsers are assumed to have it), then the default one.
+ */
+export function modelChoices() {
+  if (matchMedia('(pointer: coarse)').matches) return [SMALL_MODEL];
+  const big = (navigator.deviceMemory ?? 8) >= 8;
+  return big ? [BIG_MODEL, DEFAULT_MODEL, SMALL_MODEL] : [DEFAULT_MODEL, SMALL_MODEL];
 }
 
-/** { name, mb } for a model id; mb is null when the size is not known. */
+/** { name, mb, languages } for a model id; mb is null when the size is not known. */
 export function modelInfo(model) {
-  const known = MODELS[model.replace(/-q\d\w+-MLC.*$/, '')];
-  return known ?? { name: model.replace(/-q\d\w+-MLC.*$/, ''), mb: null };
+  const id = model.replace(/-q\d\w+-MLC.*$/, '');
+  return { name: id, mb: null, languages: ['en'], ...MODELS[id] };
+}
+
+/** True if the model writes Swedish well enough to need no translator. */
+export function writesSwedish(model) {
+  return modelInfo(model).languages.includes('sv');
 }
 
 /**
@@ -48,7 +70,7 @@ export async function fitsInStorage(model, extraMb = 0) {
 }
 
 /** Model ids that end in q4f16_1-MLC need the GPU's shader-f16 feature; use q4f32_1 without it. */
-export async function pickModel(wanted = defaultModel()) {
+export async function pickModel(wanted = modelChoices()[0]) {
   if (!navigator.gpu) throw new Error('this browser has no WebGPU');
   const adapter = await navigator.gpu.requestAdapter();
   if (!adapter) throw new Error('no WebGPU adapter (graphics card) available');
@@ -59,8 +81,8 @@ export async function pickModel(wanted = defaultModel()) {
  * Loads the model. onProgress gets { progress, downloading }: progress goes
  * from 0 to 1 over the whole load, downloading is true while files come from
  * the network (not on later visits). Aborting the signal stops the load.
- * Resolves to { model, chat(messages, options) → Promise<string>, unload() };
- * chats run one at a time. unload() frees the graphics memory; chats still
+ * Resolves to { model, languages, chat(messages, options) → Promise<string>,
+ * unload() }; languages: the ones it writes well. Chats run one at a time. unload() frees the graphics memory; chats still
  * waiting then fail.
  */
 export async function loadLlm(model, onProgress = () => {}, signal) {
@@ -103,6 +125,7 @@ export async function loadLlm(model, onProgress = () => {}, signal) {
   unloaded.catch(() => {});
   return {
     model,
+    languages: modelInfo(model).languages,
     unload() {
       unload();
       worker.terminate();

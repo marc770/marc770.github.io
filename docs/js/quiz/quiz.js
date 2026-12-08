@@ -1,4 +1,5 @@
 import { decimal, getLang, t, topicName } from '../i18n.js';
+import { classifyPost, createBanter } from './banter.js';
 import { createBlanks } from './blanks.js';
 import { MAX_HINTS, nextHint } from './hint.js';
 import { inLanguage, isClose, isCorrect, shuffle } from './questions.js';
@@ -30,7 +31,9 @@ const GOAL = 5; // correct answers that win a game
  *
  * NPCs (see npc.js) chat along with you: wrong guesses, reactions and vague
  * hints. Every post shows who sent it: your name (/name to change it) or the
- * NPC's name with a bot face.
+ * NPC's name with a bot face. They answer your posts too (banter.js): a post
+ * that is not an answer ("hej", "asdf", a question to the chat, an NPC's
+ * name) is chat, shown without ✗ and not counted as a wrong guess.
  *
  * The hint button (💡, or "?" or /hint typed in the answer box) posts a
  * yellow hint to the feed: written by the language model in `models.llm`
@@ -71,6 +74,11 @@ export function createQuiz({ questions, npcs = [], models = {}, commands = {} })
   let savedName = loadName();
   const me = { get name() { return savedName ?? t('you'); }, bot: false };
   for (const npc of npcs) npc.onLine = (line) => npcLine(npc, line);
+  const banter = createBanter({
+    npcs,
+    say: (npc, line, asked) => { if (asked === current && state !== 'over' && npcsOn) post(line.text, 'say', npc); },
+    view: () => ({ lang: getLang(), player: savedName }), // no name set: lines with {name} are skipped
+  });
 
   el.form.addEventListener('submit', (e) => {
     e.preventDefault();
@@ -87,18 +95,30 @@ export function createQuiz({ questions, npcs = [], models = {}, commands = {} })
       return command(name.toLowerCase(), rest.join(' '));
     }
     if (guess === '?') return hint();
+    const asked = current;
     if (isCorrect(guess, current)) {
       post(guess, 'right', me);
       finish('correct', t('correct', { a: current.a }));
-    } else {
-      tries++;
-      game.wrong++;
-      showScore();
-      const close = isClose(guess, current);
-      if (close) closeTries++;
-      post(guess, close ? 'close' : 'wrong', me);
+      return talk(guess, 'right', asked);
     }
+    const close = isClose(guess, current);
+    const { kind, npc } = close ? { kind: 'close' } : classifyPost(guess, current, npcsOn ? npcs : []);
+    if (kind === 'chat' || kind === 'mention') { // not an answer: no ✗, not a wrong guess
+      post(guess, 'say', me);
+      return talk(guess, kind, asked, npc);
+    }
+    tries++;
+    game.wrong++;
+    showScore();
+    if (close) closeTries++;
+    post(guess, close ? 'close' : 'wrong', me);
+    talk(guess, kind, asked);
   });
+
+  /** NPCs may answer the player's post (banter.js). */
+  function talk(text, kind, asked, npc) {
+    if (npcsOn) banter.heard(text, kind, asked, npc);
+  }
   el.skip.addEventListener('click', () => {
     if (state === 'asking') finish('skipped', t('skipped', { a: current.a }));
     else if (state === 'reveal') advance();

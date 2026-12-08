@@ -2,7 +2,7 @@ import { createScreen } from './engine/screen.js';
 import { startLoop } from './engine/loop.js';
 import { applyStatic, getLang, onLangChange, setLang, t } from './i18n.js';
 import { loadQuestions } from './quiz/questions.js';
-import { defaultModel, fitsInStorage, loadLlm, modelInfo, pickModel, SMALL_MODEL } from './quiz/llm.js';
+import { fitsInStorage, loadLlm, modelChoices, modelInfo, pickModel, writesSwedish } from './quiz/llm.js';
 import { createLoadingScreen } from './quiz/loading.js';
 import { pickCharacters } from './quiz/characters.js';
 import { Npc } from './quiz/npc.js';
@@ -55,7 +55,7 @@ onLangChange(() => {
   showFlags();
   quiz.setLanguage();
   loading.render();
-  if (models.llm) useTranslator();
+  if (models.llm && !models.llm.languages.includes(getLang())) useTranslator();
 });
 
 /**
@@ -70,13 +70,13 @@ async function startLlm() {
   const wanted = params.get('llm');
   if (!npcs.length || wanted === 'off') return;
   if (wanted === null && recall() === 'off') return;
-  let model;
+  let choices;
   try {
-    model = await chooseModel(wanted ?? '');
+    choices = await chooseModels(wanted ?? '');
   } catch {
     return; // no WebGPU
   }
-  if (model) loadModels(model);
+  if (choices.length) loadModels(choices);
   else quiz.say(t('llmNoSpace'));
 }
 
@@ -95,70 +95,83 @@ async function useLlm(arg = '') {
   if (job) return;
   if (models.llm) return quiz.say(t('llmAlready'));
   remember('on');
-  let model;
+  let choices;
   try {
-    model = await chooseModel(arg);
+    choices = await chooseModels(arg);
   } catch (error) {
     console.warn('The NPC language model did not load:', error);
     return quiz.say(t('llmFailed'));
   }
-  if (model) loadModels(model);
+  if (choices.length) loadModels(choices);
   else quiz.say(t('llmNoSpace'));
 }
 
 /**
- * The model for /llm <arg> or ?llm=<arg>: the given model id, or this
- * device's default. If the default does not fit in the browser's storage,
- * the small model; null if that does not fit either.
+ * The models to try for /llm <arg> or ?llm=<arg>, best first: the given
+ * model id, or this device's choices (modelChoices() in llm.js) that fit in
+ * the browser's storage (with the translator, in Swedish, for a model that
+ * does not write Swedish). Empty if none fits.
  */
-async function chooseModel(arg) {
-  if (!/^(|1|on|true)$/.test(arg)) return pickModel(arg);
-  const extra = getLang() === 'sv' && !translator ? TRANSLATOR_MB : 0;
-  for (const wanted of [defaultModel(), SMALL_MODEL]) {
+async function chooseModels(arg) {
+  if (!/^(|1|on|true)$/.test(arg)) return [await pickModel(arg)];
+  const fitting = [];
+  for (const wanted of modelChoices()) {
     const model = await pickModel(wanted);
-    if (await fitsInStorage(model, extra)) return model;
+    const extra = getLang() === 'sv' && !translator && !writesSwedish(model) ? TRANSLATOR_MB : 0;
+    if (await fitsInStorage(model, extra)) fitting.push(model);
   }
-  return null;
+  return fitting;
 }
 
 /**
- * Loads the model (and in Swedish the translator at the same time) with the
- * loading screen open. The screen can be closed while loading goes on; the
- * progress is also in the feed.
+ * Loads the first model of `choices` that loads, with the loading screen
+ * open; if one fails (too little graphics memory, say), the next. In Swedish
+ * the translator loads at the same time, unless the model writes Swedish
+ * itself. The screen can be closed while loading goes on; the progress is
+ * also in the feed.
  */
-async function loadModels(model) {
+async function loadModels(choices) {
   const controller = new AbortController();
   job = controller;
-  const withTranslator = getLang() === 'sv' && !translator;
-  const parts = { llm: 0, translator: 0, downloading: null }; // null until the model reports a step
-  const weight = { llm: modelInfo(model).mb ?? 1000, translator: withTranslator ? TRANSLATOR_MB : 0 };
   const line = quiz.say(t('llmWaking', { pct: 0 }));
-  const show = () => {
-    const done = parts.llm * weight.llm + parts.translator * weight.translator;
-    const pct = Math.floor((done / (weight.llm + weight.translator)) * 100);
-    loading.progress(pct, parts.downloading);
-    line.set(t('llmWaking', { pct }));
-  };
   loading.show(npcs.map(({ name, color }) => ({ name, color })));
-  const translating = withTranslator
-    ? useTranslator(controller.signal, (p) => { parts.translator = p; show(); })
-    : null;
+  let translating = null;
   try {
-    const llm = await loadLlm(model, ({ progress, downloading }) => {
-      parts.llm = progress;
-      parts.downloading = downloading;
-      show();
-    }, controller.signal);
-    await translating;
-    if (controller.signal.aborted) { // cancelled while the translator was still loading
-      llm.unload();
-      throw controller.signal.reason;
+    for (const [i, model] of choices.entries()) {
+      const withTranslator = getLang() === 'sv' && !translator && !writesSwedish(model);
+      const parts = { llm: 0, translator: 0, downloading: null }; // null until the model reports a step
+      const weight = { llm: modelInfo(model).mb ?? 1000, translator: withTranslator ? TRANSLATOR_MB : 0 };
+      const show = () => {
+        const done = parts.llm * weight.llm + parts.translator * weight.translator;
+        const pct = Math.floor((done / (weight.llm + weight.translator)) * 100);
+        loading.progress(pct, parts.downloading);
+        line.set(t('llmWaking', { pct }));
+      };
+      if (withTranslator) translating = useTranslator(controller.signal, (p) => { parts.translator = p; show(); });
+      let llm;
+      try {
+        llm = await loadLlm(model, ({ progress, downloading }) => {
+          parts.llm = progress;
+          parts.downloading = downloading;
+          show();
+        }, controller.signal);
+      } catch (error) {
+        if (controller.signal.aborted || i === choices.length - 1) throw error;
+        console.warn(`${model} did not load; trying ${choices[i + 1]}:`, error);
+        continue;
+      }
+      await translating;
+      if (controller.signal.aborted) { // cancelled while the translator was still loading
+        llm.unload();
+        throw controller.signal.reason;
+      }
+      models.llm = llm;
+      loading.finish();
+      line.set(t('llmReady'));
+      navigator.storage?.persist?.().catch(() => {}); // ask the browser to keep the model when space runs low
+      if (!llm.languages.includes(getLang())) useTranslator(); // in case the language changed to Swedish meanwhile
+      return;
     }
-    models.llm = llm;
-    loading.finish();
-    line.set(t('llmReady'));
-    navigator.storage?.persist?.().catch(() => {}); // ask the browser to keep the model when space runs low
-    useTranslator(); // in case the language changed to Swedish meanwhile
   } catch (error) {
     const cancelled = controller.signal.aborted;
     controller.abort(); // stops the translator too
