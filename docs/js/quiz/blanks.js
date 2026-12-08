@@ -65,6 +65,10 @@ export function createBlanks(container) {
       chars.forEach((c, i) => { if (c.letter && !cells[i].textContent) reveal(i, 'filled'); });
       container.classList.add(result === 'correct' ? 'right' : 'missed');
     },
+    /** The blanks as text, like "_ A _ _ _" (for NPC brains). */
+    get pattern() {
+      return chars.map((c, i) => (c.letter && !cells[i].textContent ? '_' : c.ch)).join(' ');
+    },
     /** How many letters have been shown as hints so far. */
     get revealed() {
       return shown;

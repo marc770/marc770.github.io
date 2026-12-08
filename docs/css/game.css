@@ -10,6 +10,7 @@
   --good: #7fb08a;
   --bad: #c8796f;
   --close: #d0b56c;
+  --npc: #8fa6c4;
   --content: min(100%, max(760px, 48vw)); /* width of question, replies and answer box */
   color-scheme: dark;
 }
@@ -185,6 +186,9 @@ html, body {
 .post.close .text { color: var(--close); }
 .post.close .mark { color: var(--close); font-size: 0.7em; letter-spacing: 0.08em; text-transform: uppercase; }
 .post.system .text { color: var(--text); font-style: italic; }
+.post .who { font-weight: 600; font-style: normal; color: var(--muted); }
+.post.bot .who { color: var(--npc); }
+.post.hidden .text { font-style: italic; }
 @keyframes post-in { from { opacity: 0; } }
 
 /* --- Answer box ----------------------------------------------------------------- */

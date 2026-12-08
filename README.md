@@ -24,6 +24,7 @@ docs/
   js/main.js          loads the questions, starts the quiz and the loop
   js/quiz/quiz.js     the quiz: 60-second timer, answering, skipping
   js/quiz/blanks.js   the answer as blanks (_ A _ _ _), with letters shown as time runs out
+  js/quiz/npc.js      NPC players (bots) that guess along with you
   js/quiz/questions.js  loads questions, picks random topics, checks answers
   js/quiz/segments.js the seven-segment timer digits (SVG)
   js/quiz/stats.js    records every question's result; the /stats panel
@@ -73,8 +74,25 @@ on screen until you ask. Type these commands in the answer box:
 |----------|--------------|
 | `/stats` | shows this session and all-time stats (the quiz pauses; Esc closes) |
 | `/reset` | clears the recorded stats |
+| `/name Alex` | sets the name shown on your replies (saved in the browser; "You" until set) |
+| `/npc`   | sends the NPCs away, or brings them back |
 | `/qr`    | opens the Christmas QR helper page |
 | `/help`  | lists the commands |
+
+### NPC players (experimental)
+
+NPCs are bots with made-up names that guess along with you. Every reply in the
+feed shows who sent it: `You: Oslo`, or `Kyle 🤖: Bergen` for an NPC. Wrong
+NPC guesses are shown as they are. Right and close ones are hidden ("got it",
+or dots marked close), so they don't give the answer away. If an NPC gets
+there first, your "Correct!" line says so. There is one NPC by default; add
+`?npcs=0` to `?npcs=4` to the address for none or more.
+
+An NPC's brain is any object with `guess({ topic, q, pattern, timeLeft, tried })`
+that returns a guess, or a Promise of one. `pattern` is the blanks as the
+player sees them, such as `_ A _ _ _`. The brain for now is a scripted stand-in
+(`scriptedBrain` in `js/quiz/npc.js`) that peeks at the answer. A small
+language model running in the browser can take its place with the same shape.
 
 Add questions to `data/questions.json`:
 
