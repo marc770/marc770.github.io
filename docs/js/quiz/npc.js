@@ -1,10 +1,12 @@
 import { topicName } from '../i18n.js';
-import { isCorrect, normalize, shuffle } from './questions.js';
+import { leaksAny, normalize, shuffle } from './questions.js';
+
+export { leaks, leaksAny } from './questions.js';
 
 /**
  * NPC players: bots with a character who chat along with you. None of them
  * is any good at the quiz: some post wrong guesses, others post reactions and
- * vague hints. They never give the answer away (see leaks()).
+ * vague hints. They never give the answer away (see leaks() in questions.js).
  *
  * An Npc is made from a character sheet (characters.js). In the feed it
  * looks like "Kyle 🤖: It's Oslo, obviously." A few times per question it
@@ -284,12 +286,6 @@ export function blanksFor(answer) {
   return [...answer].map((ch) => (/[\p{L}\p{N}]/u.test(ch) ? '_' : ch)).join(' ');
 }
 
-/** Leaks in either language: "Mercury" gives away Merkurius too. */
-export function leaksAny(text, question) {
-  const { en, sv } = question.item ?? {};
-  return [question, en, sv].some((x) => x && leaks(text, x));
-}
-
 /** True if two lines share most of their words. */
 export function similar(a, b) {
   const words = (t) => new Set(t.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []);
@@ -308,53 +304,6 @@ export function tidy(text, name) {
     .replace(/^["'“”]+|["'“”]+$/g, '')
     .trim();
   return t.length > 100 ? `${t.slice(0, 97).replace(/\s+\S*$/, '')}…` : t;
-}
-
-/**
- * True if a line gives the answer away: the answer, a word containing it
- * ("Oakdale" for Oak), a word almost like it (1 letter off, or 2 for answers
- * of 6+ letters, like "Rudolf" for Rudolph), for answers of 4+ letters
- * the answer anywhere in the text, or for a number its word ("five" for 5).
- */
-export function leaks(text, question) {
-  const a = normalize(question.a);
-  if (!a) return false;
-  if (isCorrect(text, question)) return true;
-  const said = numberWords(question.a);
-  if (said.length && (text.toLowerCase().match(/\p{L}+/gu) ?? []).some((w) => said.includes(w))) return true;
-  const allowed = a.length >= 6 ? 2 : a.length >= 3 ? 1 : 0;
-  const words = text.split(/[\s,.;:!?()"“”…]+/).map(normalize).filter(Boolean);
-  if (words.some((w) => (a.length >= 3 ? w.includes(a) : w === a) // "Oakdale" for Oak
-    || (allowed && Math.abs(w.length - a.length) <= allowed && distance(w, a) <= allowed))) return true;
-  return a.length >= 4 && normalize(text).includes(a);
-}
-
-/** "5" → ['five', 'fem']: the number's word in English and Swedish, for 0 to 20 and the tens. */
-const NUMBER_WORDS = {
-  en: 'zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty'.split(' '),
-  sv: 'noll en två tre fyra fem sex sju åtta nio tio elva tolv tretton fjorton femton sexton sjutton arton nitton tjugo'.split(' '),
-  enTens: { 30: 'thirty', 40: 'forty', 50: 'fifty', 60: 'sixty', 70: 'seventy', 80: 'eighty', 90: 'ninety', 100: 'hundred' },
-  svTens: { 30: 'trettio', 40: 'fyrtio', 50: 'femtio', 60: 'sextio', 70: 'sjuttio', 80: 'åttio', 90: 'nittio', 100: 'hundra' },
-};
-function numberWords(answer) {
-  if (!/^\d+$/.test(answer.trim())) return [];
-  const n = Number(answer);
-  if (n === 1) return ['one']; // not Swedish en / ett, which are also "a"
-  if (n <= 20) return [NUMBER_WORDS.en[n], NUMBER_WORDS.sv[n]];
-  return [NUMBER_WORDS.enTens[n], NUMBER_WORDS.svTens[n]].filter(Boolean);
-}
-
-/** Edit distance: letters to add, remove or change to turn one word into the other. */
-function distance(a, b) {
-  let prev = Array.from({ length: b.length + 1 }, (_, i) => i);
-  for (let i = 1; i <= a.length; i++) {
-    const row = [i];
-    for (let j = 1; j <= b.length; j++) {
-      row[j] = Math.min(prev[j] + 1, row[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
-    }
-    prev = row;
-  }
-  return prev[b.length];
 }
 
 /** Another answer from the same topic, as close in length as possible. */

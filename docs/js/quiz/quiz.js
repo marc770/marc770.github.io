@@ -1,7 +1,7 @@
 import { decimal, getLang, t, topicName } from '../i18n.js';
 import { classifyPost, createBanter } from './banter.js';
 import { createBlanks } from './blanks.js';
-import { MAX_HINTS, nextHint } from './hint.js';
+import { canWrite, MAX_HINTS, readyHints, writeHint } from './hint.js';
 import { inLanguage, isClose, isCorrect, shuffle } from './questions.js';
 import { createSegmentDisplay } from './segments.js';
 import { createStats, renderStats } from './stats.js';
@@ -36,9 +36,9 @@ const GOAL = 5; // correct answers that win a game
  * name) is chat, shown without ✗ and not counted as a wrong guess.
  *
  * The hint button (💡, or "?" or /hint typed in the answer box) posts a
- * yellow hint to the feed: written by the language model in `models.llm`
- * when it is loaded, else a letter of the answer (see hint.js). A hint is
- * not a wrong guess; the summary counts them.
+ * yellow hint to the feed: the question's ready-made hints first, then ones
+ * the language model in `models.llm` writes, when it is loaded (see
+ * hint.js). A hint is not a wrong guess; the summary counts them.
  *
  * Commands typed in the answer box: /stats, /reset, /name, /npc, /hint, /help,
  * plus any in `commands` ({ name: (arg) => … }, see main.js).
@@ -68,8 +68,11 @@ export function createQuiz({ questions, npcs = [], models = {}, commands = {} })
   let pause = 0;
   let tries = 0; // wrong guesses on the current question
   let closeTries = 0; // of those, the ones that were one letter off
-  let hints = []; // the hints given on the current question (see hint.js)
-  let hinting = null; // the question a hint is being written for
+  let hints = []; // the texts of the hints given on the current question (see hint.js)
+  let ready = []; // the current question's ready-made hints
+  let hinting = null; // the question the model is writing a hint for
+  let hintsDone = false; // the model had nothing more to tell on this question
+  let modelWrites = false; // the model can write hints (it may load while you play)
   let npcsOn = npcs.length > 0;
   let savedName = loadName();
   const me = { get name() { return savedName ?? t('you'); }, bot: false };
@@ -174,42 +177,45 @@ export function createQuiz({ questions, npcs = [], models = {}, commands = {} })
   }
 
   /**
-   * Posts a hint in yellow: "…" at once, then the text when it is written.
-   * Dropped if the question is over by then.
+   * Posts the next hint in yellow: a ready-made one at once, else "…" while
+   * the model writes one, then its text. Dropped if the question is over by then.
    */
   async function hint() {
     if (state !== 'asking' || hinting === current) return;
-    if (hints.length >= MAX_HINTS) return post(t('hintNoMore'), 'system');
+    if (!hintLeft()) return post(t(hints.length ? 'hintNoMore' : 'hintNone'), 'system');
+    const text = document.createElement('span');
+    const line = post(text, 'tip', { name: t('hintWho') }).parentElement;
+    if (hints.length < ready.length) return showHint(text, ready[hints.length]);
     const asked = current;
     hinting = asked;
     showHintButton();
-    const text = document.createElement('span');
     text.className = 'waiting';
     text.textContent = '…';
-    const line = post(text, 'tip', { name: t('hintWho') }).parentElement;
-    try {
-      const found = await nextHint(asked, hints, { models, lang: getLang(), pattern: blanks.pattern, hidden: blanks.hidden });
-      if (asked !== current || state !== 'asking') return line.remove();
-      if (!found) {
-        line.remove();
-        hints.length = MAX_HINTS; // nothing left to tell
-        return post(t('hintNoMore'), 'system');
-      }
-      hints.push(found);
-      game.hints++;
-      text.className = '';
-      text.textContent = found.text;
-    } catch (error) {
-      line.remove();
-      console.warn('No hint:', error);
-    } finally {
-      if (hinting === asked) hinting = null;
-      showHintButton();
-    }
+    const found = await writeHint(asked, hints, { models, lang: getLang() });
+    if (hinting === asked) hinting = null;
+    if (asked !== current || state !== 'asking') return line.remove();
+    text.className = '';
+    if (found) return showHint(text, found);
+    line.remove();
+    hintsDone = true;
+    post(t('hintNoMore'), 'system');
+    showHintButton();
+  }
+
+  function showHint(text, hintText) {
+    hints.push(hintText);
+    game.hints++;
+    text.textContent = hintText;
+    showHintButton();
+  }
+
+  /** True if there is another hint for this question: a ready-made one, or one the model can write. */
+  function hintLeft() {
+    return !hintsDone && hints.length < MAX_HINTS && (hints.length < ready.length || canWrite(models, getLang()));
   }
 
   function showHintButton() {
-    el.hintButton.disabled = state !== 'asking' || hinting === current || hints.length >= MAX_HINTS;
+    el.hintButton.disabled = state !== 'asking' || hinting === current || !hintLeft();
   }
 
   /** The stats panel pauses the quiz while it is open. */
@@ -266,6 +272,8 @@ export function createQuiz({ questions, npcs = [], models = {}, commands = {} })
     tries = 0;
     closeTries = 0;
     hints = [];
+    ready = readyHints(current);
+    hintsDone = false;
     if (npcsOn) for (const npc of npcs) npc.start(current);
     el.topic.textContent = topicName(current.topic);
     el.question.textContent = current.q;
@@ -435,6 +443,10 @@ export function createQuiz({ questions, npcs = [], models = {}, commands = {} })
       if (state === 'asking') {
         timeLeft -= dt;
         blanks.update(timeLeft);
+        if (canWrite(models, getLang()) !== modelWrites) { // the model was loaded or unloaded
+          modelWrites = !modelWrites;
+          showHintButton();
+        }
         for (const npc of npcs) npc.update(dt, { timeLeft, pattern: blanks.pattern, lang: getLang() });
         if (timeLeft <= 0) {
           timeLeft = 0;

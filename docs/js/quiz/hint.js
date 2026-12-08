@@ -1,26 +1,53 @@
-import { t } from '../i18n.js';
-import { blanksFor, LANGUAGE_NAMES, leaksAny, modelQuestion, similar, tidy } from './npc.js';
-import { splitAnswer } from './blanks.js';
+import { LANGUAGE_NAMES, modelQuestion, similar, tidy } from './npc.js';
+import { leaksAny } from './questions.js';
 
 /**
  * Hints for the Hint button (💡, or "?" or /hint in the answer box): a clue
- * that helps you think of the answer without giving it. Written by the
- * language model when it is loaded (llm.js), in Swedish by the model itself
- * if it writes Swedish well (llm.languages), else in English and then
- * through the translator (translate.js). The second hint comes from the answer itself,
- * so it is always right (a small model sometimes gets its facts wrong): for
- * a number, odd or even and then a range; otherwise a letter. Those are also
- * the hints without the model, or when the model's hint gives the answer
- * away, repeats the question or gets its sums wrong. At most MAX_HINTS per
- * question.
+ * that helps you think of the answer without giving it. A hint never talks
+ * about the answer's letters or length: the blanks show those (blanks.js).
+ *
+ * Most hints are ready-made, so they come at once: each question can bring
+ * its own (`hints`, see questions.js), from vague to nearly there. The
+ * hand-written questions have three each; the country questions get theirs
+ * from data (population, river or sea, neighbours…), so some have fewer.
+ * When the ready-made ones run out, the language model writes the rest
+ * (llm.js): in Swedish itself if it writes Swedish well (llm.languages),
+ * else in English and then through the translator (translate.js). At most
+ * MAX_HINTS per question.
  */
 export const MAX_HINTS = 3;
+
+/**
+ * The question's ready-made hints that do not give the answer away (see
+ * leaksAny), at most MAX_HINTS: when there are more, the last ones, which
+ * tell the most.
+ */
+export function readyHints(question) {
+  return (question.hints ?? []).filter((text) => !leaksAny(text, question)).slice(-MAX_HINTS);
+}
+
+/** True if the model can write hints in `lang`: itself, or in English through the translator. */
+export function canWrite({ llm, translate } = {}, lang) {
+  return Boolean(llm && (llm.languages?.includes(lang) || translate));
+}
+
+/** True if a hint is about the answer's letters, spelling or length (the blanks show those). */
+export function aboutLetters(text) {
+  return LETTER_TALK.test(text);
+}
+
+const LETTER_TALK = new RegExp(String.raw`(?<!\p{L})(${[
+  'letters?', 'vowels?', 'consonants?', 'characters?', 'spell\\p{L}*', 'syllables?', 'starts? with', 'begins? with',
+  'ends? with', 'rhymes? with', 'bokstav\\p{L}*', 'vokal\\p{L}*', 'konsonant\\p{L}*', 'stavelse\\p{L}*', 'stavas',
+  'börjar på', 'börjar med', 'slutar på', 'slutar med', 'rimmar',
+].join('|')})(?!\p{L})`, 'iu');
 
 const system = (write) => 'You give hints in a quiz game. A hint tells the player something new about the answer '
   + 'that the question does not already say: what it is known for, where it is, what it looks like, '
   + 'or how to work it out. Use only well-known facts. '
   + `Write one hint in ${LANGUAGE_NAMES[write]}, at most fifteen words, with no quotes. `
-  + 'Never write the answer, a part of it or a translation of it. Do not repeat the question and do not ask one.';
+  + 'Never write the answer, a part of it or a translation of it, and never say anything about its letters or length. '
+  + 'Do not repeat the question and do not ask one.';
 
 /** Earlier turns of the chat, per language: how a hint looks, and that a second one helps more. */
 const EXAMPLES = {
@@ -40,54 +67,46 @@ const EXAMPLES = {
   ],
 };
 
-function ask(q, a, blanks, earlier) {
-  return `Quiz question: ${q}\nSecret answer: ${a}\nThe player sees: ${blanks}\n`
+function ask(q, a, earlier) {
+  return `Quiz question: ${q}\nSecret answer: ${a}\n`
     + (earlier.length ? `Hints already given: ${earlier.join(' / ')}\nGive a new hint that helps a little more.` : 'Give a hint.');
 }
 
-function messages(asked, blanks, earlier, write) {
+function messages(asked, earlier, write) {
   return [
     { role: 'system', content: system(write) },
     ...EXAMPLES[write].flatMap((ex) => ex.hints.flatMap((hint, i) => [
-      { role: 'user', content: ask(ex.q, ex.a, blanksFor(ex.a), ex.hints.slice(0, i)) },
+      { role: 'user', content: ask(ex.q, ex.a, ex.hints.slice(0, i)) },
       { role: 'assistant', content: hint },
     ])),
-    { role: 'user', content: ask(asked.q, asked.a, blanks, earlier) },
+    { role: 'user', content: ask(asked.q, asked.a, earlier) },
   ];
 }
 
 /**
- * The next hint for `question`. given: this question's hints so far.
- * view: { models, lang, pattern, hidden } (pattern and hidden from the blanks).
- * Resolves to { text, en } (en: what the model wrote, for the next prompt),
- * { text, kind } (from the answer itself, see answerHint), or null when
- * there is none left.
+ * A hint written by the model for `question`, after the hints in `given`
+ * (their texts). view: { models, lang }. Resolves to the text, or null if
+ * the model wrote nothing usable (two tries) or failed.
  */
-export async function nextHint(question, given, { models, lang, pattern, hidden }) {
-  const { llm, translate } = models ?? {};
-  if (given.length === 1) { // the second hint: from the answer, if there is one to give
-    const sure = answerHint(question, given, hidden);
-    if (sure) return sure;
-  }
-  const direct = llm?.languages?.includes(lang);
-  if (llm && (direct || translate)) {
-    const write = direct ? lang : 'en';
-    const asked = direct ? question : modelQuestion(question, lang);
-    const blanks = asked.a === question.a ? pattern : blanksFor(asked.a);
-    const earlier = given.filter((x) => x.en).map((x) => x.en); // what the model wrote before
-    for (const temperature of [0.3, 0.8]) { // a second try if the first one is no good; low: fewer made-up facts
-      try {
-        const written = tidy(await llm.chat(messages(asked, blanks, earlier, write), { temperature, max_tokens: 48 }), write === 'sv' ? 'Tips' : 'Hint');
-        const words = written.split(/\s+/).length;
-        if (words < 3 || words > 25 || written.endsWith('?') || leaksAny(written, question) || restates(written, asked.q) || wrongSum(written)) continue;
-        const text = direct ? written : tidy(await translate(written), 'Tips');
-        if (text && !leaksAny(text, question) && !given.some((x) => similar(x.text, text))) return { text, en: written };
-      } catch {
-        break; // the model failed or was unloaded: a hint from the answer instead
-      }
+export async function writeHint(question, given, { models, lang }) {
+  if (!canWrite(models, lang)) return null;
+  const { llm, translate } = models;
+  const direct = llm.languages?.includes(lang);
+  const write = direct ? lang : 'en';
+  const asked = direct ? question : modelQuestion(question, lang);
+  for (const temperature of [0.3, 0.8]) { // a second try if the first one is no good; low: fewer made-up facts
+    try {
+      const written = tidy(await llm.chat(messages(asked, given, write), { temperature, max_tokens: 48 }), write === 'sv' ? 'Tips' : 'Hint');
+      const words = written.split(/\s+/).length;
+      if (words < 3 || words > 25 || written.endsWith('?') || leaksAny(written, question) || aboutLetters(written)
+        || restates(written, asked.q) || wrongSum(written)) continue;
+      const text = direct ? written : tidy(await translate(written), 'Tips');
+      if (text && !leaksAny(text, question) && !aboutLetters(text) && !given.some((x) => similar(x, text))) return text;
+    } catch {
+      return null; // the model failed or was unloaded
     }
   }
-  return answerHint(question, given, hidden);
+  return null;
 }
 
 /** True if the hint has a sum that is wrong, like "7 × 8 = 54". */
@@ -105,40 +124,4 @@ export function restates(hint, question) {
   const asked = new Set(words(question));
   const said = words(hint);
   return said.length > 0 && said.filter((w) => asked.has(w)).length / said.length >= 0.5;
-}
-
-/**
- * A hint made from the answer itself. For a number: odd or even, then a
- * range around it ("between 5 and 10"). Then a letter (or digit): the first,
- * then the last, then one in the middle; never one the blanks already show,
- * and never more than half of the letters counting the ones shown.
- */
-export function answerHint(question, given, hidden) {
-  const kinds = new Set(given.map((x) => x.kind));
-  if (/^\d+$/.test(question.a.trim())) {
-    const n = Number(question.a);
-    if (!kinds.has('parity')) return { text: t(n % 2 ? 'hintOdd' : 'hintEven'), kind: 'parity' };
-    if (!kinds.has('range')) {
-      const width = Math.max(5, Math.round(n * 0.4));
-      const lo = Math.max(0, n - 1 - Math.floor(Math.random() * (width - 1))); // the answer is inside, not at an end
-      return { text: t('hintRange', { lo, hi: lo + width }), kind: 'range' };
-    }
-  }
-  const chars = splitAnswer(question.a);
-  const letters = chars.flatMap((c, i) => (c.letter ? [i] : []));
-  const told = new Set(given.filter((x) => x.kind === 'letter').map((x) => x.letter));
-  const open = hidden.filter((i) => !told.has(i));
-  if (letters.length - open.length >= Math.floor(letters.length / 2) || !open.length) return null;
-  const first = letters[0];
-  const last = letters.at(-1);
-  const middle = open.filter((i) => i !== first && i !== last);
-  const i = open.includes(first) ? first
-    : open.includes(last) ? last
-      : middle[Math.floor(Math.random() * middle.length)];
-  if (i === undefined) return null;
-  const x = chars[i].ch.toUpperCase();
-  const text = i === first ? t('hintStarts', { x })
-    : i === last ? t('hintEnds', { x })
-      : t(/\d/.test(x) ? 'hintDigit' : 'hintLetter', { n: letters.indexOf(i) + 1, x });
-  return { text, kind: 'letter', letter: i };
 }

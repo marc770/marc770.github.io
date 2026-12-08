@@ -25,14 +25,14 @@ docs/
   js/i18n.js          the page's words in Swedish (default) and English
   js/quiz/quiz.js     the quiz: 60-second timer, answering, skipping
   js/quiz/blanks.js   the answer as blanks (_ A _ _ _), with letters shown as time runs out
-  js/quiz/npc.js      the Npc class: when an NPC speaks, its prompt, the no-spoilers check
-  js/quiz/hint.js     the hint button: the model's hints, and hints from the answer itself
+  js/quiz/npc.js      the Npc class: when an NPC speaks, its prompt
+  js/quiz/hint.js     the hint button: ready-made hints, then the model's
   js/quiz/banter.js   NPCs answering your posts: is it an answer or chat, who replies
   js/quiz/characters.js  the NPC cast: one character sheet per NPC
   js/quiz/llm.js      the in-browser language model for NPCs and hints (WebLLM, /llm)
   js/quiz/loading.js  the loading screen: the NPCs wake up while the model loads
   js/quiz/translate.js  English → Swedish for the model's NPC lines (Transformers.js)
-  js/quiz/questions.js  loads questions, picks random topics, checks answers
+  js/quiz/questions.js  loads questions, picks random topics, checks answers, the no-spoilers check
   js/quiz/segments.js the seven-segment timer digits (SVG)
   js/quiz/stats.js    records every question's result; the /stats panel
   js/quiz/topic-menu.js  the topic menu that opens from the topic panel
@@ -41,8 +41,9 @@ docs/
     loop.js           fixed 60 Hz update + render each frame
     screen.js         keeps the canvas sharp and the size of the window
     input.js          keyboard + touch/mouse for a canvas game (not used by the quiz)
-  data/questions.json hand-written questions, in English and Swedish
+  data/questions.json hand-written questions with hints, in English and Swedish
   data/countries.min.json  country data from the npm package countries-list (MIT)
+  data/country-facts.json  facts for the country questions' hints, from Wikidata (CC0)
   sw.js               makes visits use the latest files (see below)
   favicon.svg
 ```
@@ -89,23 +90,27 @@ moves on.
 **Hints.** The 💡 **Tips** (Hint) button next to **Skicka** posts a hint to
 the feed in yellow; so does typing `?` or `/tips` (`/hint`) in the answer
 box. A hint is not a wrong guess, but the summary counts them. Up to 3 per
-question:
+question, from vague to nearly there. A hint is a clue about the meaning,
+never about the answer's letters or length: the blanks show those.
 
-1. A clue written by the language model (see below), such as "Det var ett
-   litet skepp som seglade över Atlanten." for the Mayflower. Gemma writes it
-   in Swedish itself; a Qwen model writes English for the translator.
-2. A hint from the answer itself, which is always right: for a number, odd or
-   even and then a range ("between 5 and 10"); otherwise the first letter,
-   then the last, then one in the middle.
-3. Another clue from the model.
+Most hints are ready-made, so they come at once and need no model:
 
-A clue from the model is dropped if it gives the answer away (the same check
-as the NPCs, plus number words: "five" for 5), mostly repeats the question,
-or has a sum that is wrong ("7 × 8 = 54"). Then, or without the model, the
-hint comes from the answer instead. The model is small, so a clue can still
-be wrong about the facts, Qwen3 1.7B more often than Gemma 4 E2B ("an
-Austrian general" for Napoleon); the hint from the answer is there for that. Letter hints never tell more than half of the
-letters, so a one-letter answer has no letter hint.
+- Each hand-written question has three in each language (`hints` in
+  `data/questions.json`), such as "It sailed from Plymouth in England." for
+  the Mayflower, or "Start from 7 × 7 = 49 and add one more 7." for 7 × 8.
+- The country questions get theirs from data (`data/country-facts.json`):
+  for a capital its population, height above the sea, the river or sea it
+  lies by, or what its name means ("Its name means 'eastern capital'."); for
+  a country its continent, a language and some neighbours. Some have fewer
+  than three.
+
+When a question's ready-made hints run out, the language model (see below)
+writes the next one while "…" shows: Gemma in Swedish itself, a Qwen model
+in English for the translator. A written hint is dropped if it gives the
+answer away (the same check as the NPCs, plus number words: "five" for 5),
+talks about letters, mostly repeats the question, or has a sum that is
+wrong ("7 × 8 = 54"). Without the model, a question has only its
+ready-made hints. Ready-made hints go through the same no-spoilers check.
 
 Each question
 has exactly one answer, mostly a single word, and you must spell it the way the
@@ -177,11 +182,11 @@ models copy a voice from examples much better than from a description.
 
 NPCs never give the answer away: any line that contains it, a word containing
 it, or a word one or two letters off ("Rudolf" for Rudolph) is dropped
-(`leaks()` in `js/quiz/npc.js`).
+(`leaks()` in `js/quiz/questions.js`).
 
 **Language model.** In a browser with WebGPU (recent Chrome or Edge,
 Safari 26), the NPCs write their own lines and replies, and the hint button
-its clues, with a small language model that runs in the browser:
+the hints a question has no ready-made ones for, with a small language model that runs in the browser:
 [WebLLM](https://webllm.mlc.ai/) (Apache-2.0), in a Web Worker
 (`js/quiz/llm-worker.js`). The model depends on the device
 (`modelChoices()` in `js/quiz/llm.js`):
@@ -297,8 +302,13 @@ Add questions to `data/questions.json`:
 
 ```json
 { "topic": "Space", "q": "Which planet is closest to the Sun?", "a": "Mercury",
-  "sv": { "q": "Vilken planet ligger närmast solen?", "a": "Merkurius" } }
+  "hints": ["It is the smallest planet in the solar system.", "A year there lasts only 88 Earth days.", "…"],
+  "sv": { "q": "Vilken planet ligger närmast solen?", "a": "Merkurius",
+    "hints": ["Det är den minsta planeten i solsystemet.", "Ett år där varar bara 88 jorddygn.", "…"] } }
 ```
+
+`hints` are up to three clues for the hint button, from vague to nearly there.
+Leave them out and the model writes the hints instead, when it is loaded.
 
 `a` is the one answer. Players see it as blanks, so write it exactly as it
 should be typed, without spaces. `sv` is the same question in Swedish; a
@@ -315,7 +325,13 @@ model, because the answers must match the blanks exactly. The Capitals and Count
 without spaces are used, and questions that give away their own answer ("the
 capital of Djibouti") are skipped. In Swedish, country names come from the
 browser (`Intl.DisplayNames`) and capitals from a short list of Swedish names
-(Köpenhamn, Helsingfors, Moskva…) in `js/quiz/questions.js`.
+(Köpenhamn, Helsingfors, Moskva…) in `js/quiz/questions.js`. Their hints
+come from `data/country-facts.json`: the capitals' population, height, river
+or sea, and neighbouring countries, from [Wikidata](https://www.wikidata.org/)
+(CC0), queried once by ISO code. River and sea names that give the capital
+away ("Gulf of Riga") were dropped, neighbours are only those on the same
+continent (France's border with Brazil is in French Guiana), and what a few
+capitals' names mean was written by hand.
 
 The UI overlay has slots (`top-left`, `top`, `top-right`, `question`,
 `center`, `bottom`) for more UI. Taps go through the overlay to the
