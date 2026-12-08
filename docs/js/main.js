@@ -1,9 +1,18 @@
 import { createScreen } from './engine/screen.js';
 import { startLoop } from './engine/loop.js';
+import { applyStatic, getLang, onLangChange, setLang, t } from './i18n.js';
 import { loadQuestions } from './quiz/questions.js';
 import { DEFAULT_MODEL, loadLlm, pickModel } from './quiz/llm.js';
 import { createBrain, createNpc, pickPersonas } from './quiz/npc.js';
 import { createQuiz } from './quiz/quiz.js';
+import { loadTranslator, TRANSLATOR_MODEL } from './quiz/translate.js';
+
+// Swedish by default; the SWE / ENG buttons switch (see i18n.js).
+applyStatic();
+const flags = [...document.querySelectorAll('[data-lang]')];
+const showFlags = () => flags.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.lang === getLang())));
+flags.forEach((b) => b.addEventListener('click', () => setLang(b.dataset.lang)));
+showFlags();
 
 // On phones, size the window to the visible area so the keyboard
 // doesn't hide the answer box.
@@ -30,35 +39,61 @@ const npcCount = Math.min(4, Number(params.get('npcs') ?? 2) || 0);
 const brain = createBrain(questions);
 const npcs = pickPersonas(npcCount).map((persona) => createNpc({ persona, brain }));
 let llmLoading = false;
+let translator = null; // 'loading', or the translate function once ready
 
 const quiz = createQuiz({ questions, npcs, commands: { llm: useLlm } });
 if (params.has('llm')) useLlm(params.get('llm'));
 
+onLangChange(() => {
+  showFlags();
+  quiz.setLanguage();
+  if (brain.usingLlm) useTranslatorIfSwedish();
+});
+
 /**
  * /llm: the NPCs write their own lines with a small language model
  * (js/quiz/llm.js). /llm <model id> picks the model, /llm off goes back to
- * scripted lines.
+ * scripted lines. In Swedish their lines are translated (js/quiz/translate.js).
  */
 async function useLlm(arg = '') {
   if (arg === 'off') {
     brain.setLlm(null);
-    return quiz.say('NPCs are back to their scripted lines.');
+    return quiz.say(t('llmOff'));
   }
   if (llmLoading) return;
-  if (brain.usingLlm) return quiz.say('The NPCs already use a language model. /llm off stops it.');
+  if (brain.usingLlm) return quiz.say(t('llmAlready'));
   llmLoading = true;
-  const line = quiz.say('Loading the NPC language model…');
+  const line = quiz.say(t('llmLoading'));
   try {
     const model = await pickModel(/^(|1|on|true)$/.test(arg) ? DEFAULT_MODEL : arg);
     const llm = await loadLlm(model, (progress) => {
-      line.set(`Loading ${model}: ${Math.round(progress * 100)}% (downloaded once, then kept by the browser)`);
+      line.set(t('llmProgress', { model, pct: Math.round(progress * 100) }));
     });
     brain.setLlm(llm);
-    line.set(`NPCs now write their own lines with ${model}. /llm off stops it.`);
+    line.set(t('llmReady', { model }));
+    useTranslatorIfSwedish();
   } catch (error) {
-    line.set(`Couldn't load the NPC language model: ${error.message}. NPCs keep their scripted lines.`);
+    line.set(t('llmFailed', { error: error.message }));
   } finally {
     llmLoading = false;
+  }
+}
+
+/** Loads the English → Swedish translator the first time it is needed. */
+async function useTranslatorIfSwedish() {
+  if (getLang() !== 'sv' || translator) return;
+  translator = 'loading';
+  const line = quiz.say(t('translatorLoading'));
+  try {
+    const translate = await loadTranslator((progress) => {
+      line.set(t('translatorProgress', { model: TRANSLATOR_MODEL, pct: Math.round(progress * 100) }));
+    });
+    translator = translate;
+    brain.setTranslator(translate);
+    line.set(t('translatorReady', { model: TRANSLATOR_MODEL }));
+  } catch (error) {
+    translator = null;
+    line.set(t('translatorFailed', { error: error.message }));
   }
 }
 

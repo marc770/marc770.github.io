@@ -1,3 +1,4 @@
+import { topicName } from '../i18n.js';
 import { isCorrect, normalize, shuffle } from './questions.js';
 
 /**
@@ -8,6 +9,8 @@ import { isCorrect, normalize, shuffle } from './questions.js';
  * In the feed they look like "Kyle 🤖: It's Oslo, obviously." Each NPC says
  * something a few times per question, via a brain: createBrain() below uses
  * scripted lines, or a small language model once one is loaded (see llm.js).
+ * The model writes English; in Swedish its lines go through a translator
+ * (translate.js), and until that is ready the NPCs use scripted Swedish.
  */
 export const BOT_FACE = '🤖';
 
@@ -96,24 +99,39 @@ export function pickPersonas(count) {
  */
 export function createBrain(questions) {
   let llm = null;
+  let translate = null; // English → Swedish, for model lines
   return {
     setLlm(model) {
       llm = model;
+    },
+    setTranslator(fn) {
+      translate = fn;
     },
     get usingLlm() {
       return Boolean(llm);
     },
     async act(view) {
-      if (llm) {
+      if (llm && (view.lang === 'en' || translate)) {
         try {
           const line = await modelLine(llm, view);
-          if (line.text && !leaks(line.text, view.question)) return line;
+          // Check the English line, then the translation ("grapes" → "druvor" gives Vindruva away).
+          if (line.text && !leaksAny(line.text, view.question)) {
+            if (view.lang === 'sv') line.text = tidy(await translate(line.text), view.persona.name);
+            const fresh = !view.said.some((said) => similar(said, line.text));
+            if (line.text && fresh && !leaksAny(line.text, view.question)) return line;
+          }
         } catch { /* fall back to a scripted line */ }
       }
       const line = scriptedLine(view, questions);
-      return line && !leaks(line.text, view.question) ? line : null;
+      return line && !leaksAny(line.text, view.question) ? line : null;
     },
   };
+}
+
+/** Leaks in either language: "Mercury" gives away Merkurius too. */
+function leaksAny(text, question) {
+  const { en, sv } = question.item ?? {};
+  return [question, en, sv].some((x) => x && leaks(text, x));
 }
 
 const TASKS = {
@@ -123,7 +141,11 @@ const TASKS = {
 };
 
 /** A worked example first (small models follow one far better than rules), then the real question. */
-async function modelLine(llm, { persona, question, pattern, said }) {
+async function modelLine(llm, { persona, question, pattern, said, lang }) {
+  // The model knows English best: ask in English unless the Swedish question is a different one.
+  const { en, sv } = question.item ?? {};
+  const asked = en && !(lang === 'sv' && sv?.adapted) ? en : question;
+  const shown = asked.a === question.a ? pattern : asked.a.replace(/[\p{L}\p{N}]/gu, '_ ').trim();
   const ask = (q, a, shown, earlier = []) => `Quiz question: ${q}\nSecret answer: ${a}\nThe player sees: ${shown}\n`
     + (earlier.length ? `You already said: ${earlier.join(' / ')}\n` : '')
     + TASKS[persona.style];
@@ -135,13 +157,12 @@ async function modelLine(llm, { persona, question, pattern, said }) {
     },
     { role: 'user', content: ask('What is the capital of France?', 'Paris', '_ _ _ _ _') },
     { role: 'assistant', content: persona.example },
-    { role: 'user', content: ask(question.q, question.a, pattern, said) },
+    { role: 'user', content: ask(asked.q, asked.a, shown, said) },
   ];
   const text = tidy(await llm.chat(messages, { temperature: 0.8, max_tokens: 40 }), persona.name);
-  const repeated = said.some((t) => similar(t, text));
   const offTask = persona.style === 'hint' ? text.endsWith('?') // a hint, not a question
-    : persona.style === 'guess' && text.split(/\s+/).length > 8; // a guess, not a story
-  return { kind: persona.style === 'guess' ? 'guess' : 'say', text: repeated || offTask ? '' : text };
+    : persona.style === 'guess' && (text.split(/\s+/).length > 8 || !/\p{L}{3}|\d/u.test(text)); // a guess, not a story or "Is"
+  return { kind: persona.style === 'guess' ? 'guess' : 'say', text: offTask ? '' : text };
 }
 
 /** True if two lines share most of their words. */
@@ -158,6 +179,7 @@ function tidy(text, name) {
   let t = String(text ?? '').trim().split('\n')[0].split(' / ')[0].trim(); // one line, no "a / b" lists
   t = t.replace(new RegExp(`^${name}\\s*[:：-]\\s*`, 'i'), '')
     .replace(/^(my\s+)?(wrong\s+)?(guess|answer|clue|hint|reaction|message)\s*[:：-]\s*/i, '')
+    .replace(/^[-–—•*\s]+/, '') // "- Too early" (a dialogue dash)
     .replace(/^["'“”]+|["'“”]+$/g, '')
     .trim();
   return t.length > 100 ? `${t.slice(0, 97).replace(/\s+\S*$/, '')}…` : t;
@@ -196,62 +218,101 @@ function distance(a, b) {
 /* --- Scripted lines (no model needed) -------------------------------------- */
 
 const SCRIPT = {
-  Kyle: {
-    guess: [(w) => `${w}. Obviously.`, (w) => `It's ${w}, trust me.`, (w) => `${w}! Easy.`, (w) => `${w}. Next question.`],
-    say: ['Too easy.', 'I was born knowing this one.', 'Give me a hard one.'],
+  en: {
+    Kyle: {
+      guess: [(w) => `${w}. Obviously.`, (w) => `It's ${w}, trust me.`, (w) => `${w}! Easy.`, (w) => `${w}. Next question.`],
+      say: ['Too easy.', 'I was born knowing this one.', 'Give me a hard one.'],
+    },
+    Saga: {
+      guess: [(w) => `Ooh, ${w}!`, (w) => `Wait, is it ${w}?!`, (w) => `${w}? No, wait, yes! ${w}!`, (w) => `I'm sure it's ${w}!`],
+      say: ['I knew this one a second ago!', 'Oh no, my brain is soup.', 'Is it lunchtime yet?'],
+    },
+    Mira: {
+      hint: [
+        (a) => (/^\p{L}/u.test(a) ? `It begins with a ${isVowel(a[0]) ? 'vowel' : 'consonant'}…` : null),
+        (a) => (/\p{L}/u.test(a) ? `What you seek holds ${vowels(a)} ${vowels(a) === 1 ? 'vowel' : 'vowels'}.` : null),
+        (a) => (/(.)\1/iu.test(a) ? 'Two twins stand side by side in it.' : 'No letter in it stands next to its twin.'),
+        (a, late) => (late ? `It ends where ${a.slice(-1).toUpperCase()} lives.` : null),
+      ],
+    },
+    Bosse: {
+      react: [
+        (a, late, topic) => `Not ${topic.toLowerCase()} again.`,
+        () => 'Who writes these questions?',
+        () => 'I knew this one yesterday.',
+        (a) => `${letterCount(a)} letters? In my day answers had three.`,
+        () => 'Hmpf. Ask me about the weather instead.',
+        (a, late) => (late ? "Tick tock. I'm not helping." : null),
+      ],
+    },
   },
-  Saga: {
-    guess: [(w) => `Ooh, ${w}!`, (w) => `Wait, is it ${w}?!`, (w) => `${w}? No, wait, yes! ${w}!`, (w) => `I'm sure it's ${w}!`],
-    say: ['I knew this one a second ago!', 'Oh no, my brain is soup.', 'Is it lunchtime yet?'],
-  },
-  Mira: {
-    hint: [
-      (a) => `It begins with a ${/^[aeiouy]/i.test(a) ? 'vowel' : 'consonant'}…`,
-      (a) => `What you seek holds ${vowels(a)} ${vowels(a) === 1 ? 'vowel' : 'vowels'}.`,
-      (a) => (/(.)\1/i.test(a) ? 'Two twins stand side by side in it.' : 'No letter in it stands next to its twin.'),
-      (a, late) => (late ? `It ends where ${a.slice(-1).toUpperCase()} lives.` : null),
-    ],
-  },
-  Bosse: {
-    react: [
-      (a, late, topic) => `Not ${topic.toLowerCase()} again.`,
-      () => 'Who writes these questions?',
-      () => 'I knew this one yesterday.',
-      (a) => `${normalize(a).length} letters? In my day answers had three.`,
-      () => "Hmpf. Ask me about the weather instead.",
-      (a, late) => (late ? "Tick tock. I'm not helping." : null),
-    ],
+  sv: {
+    Kyle: {
+      guess: [(w) => `${w}. Självklart.`, (w) => `Det är ${w}, lita på mig.`, (w) => `${w}! Lätt.`, (w) => `${w}. Nästa fråga.`],
+      say: ['För lätt.', 'Jag föddes med svaret på den här.', 'Ge mig en svår.'],
+    },
+    Saga: {
+      guess: [(w) => `Åh, ${w}!`, (w) => `Vänta, är det ${w}?!`, (w) => `${w}? Nej, vänta, jo! ${w}!`, (w) => `Jag är säker på att det är ${w}!`],
+      say: ['Jag kunde den för en sekund sen!', 'Åh nej, min hjärna är gröt.', 'Är det lunch snart?'],
+    },
+    Mira: {
+      hint: [
+        (a) => (/^\p{L}/u.test(a) ? `Det börjar med en ${isVowel(a[0]) ? 'vokal' : 'konsonant'}…` : null),
+        (a) => (/\p{L}/u.test(a) ? `Det du söker bär på ${vowels(a)} ${vowels(a) === 1 ? 'vokal' : 'vokaler'}.` : null),
+        (a) => (/(.)\1/iu.test(a) ? 'Två tvillingar står sida vid sida i det.' : 'Ingen bokstav står bredvid sin tvilling.'),
+        (a, late) => (late ? `Det slutar där ${a.slice(-1).toUpperCase()} bor.` : null),
+      ],
+    },
+    Bosse: {
+      react: [
+        (a, late, topic) => `Inte ${topic.toLowerCase()} igen.`,
+        () => 'Vem skriver de här frågorna?',
+        () => 'Jag kunde den här i går.',
+        (a) => `${letterCount(a)} bokstäver? På min tid hade svaren tre.`,
+        () => 'Hmpf. Fråga mig om vädret i stället.',
+        (a, late) => (late ? 'Tick tack. Jag hjälper inte till.' : null),
+      ],
+    },
   },
 };
 
-function scriptedLine({ persona, question, said, timeLeft }, questions) {
-  const script = SCRIPT[persona.name] ?? {};
+function scriptedLine({ persona, question, said, timeLeft, lang = 'en' }, questions) {
+  const script = SCRIPT[lang]?.[persona.name] ?? {};
   const fresh = (list) => list.filter((t) => t && !said.includes(t));
-  const plain = question.a.normalize('NFKD').replace(/[̀-ͯ]/g, '');
   if (persona.style === 'guess') {
-    const wrong = otherAnswer(question, questions, said);
+    const wrong = otherAnswer(question, questions, said, lang);
     if (wrong && Math.random() < 0.8) return { kind: 'guess', text: pick(script.guess)(wrong) };
     const text = pick(fresh(script.say ?? []));
     return text ? { kind: 'say', text } : null;
   }
   const late = timeLeft < 30;
-  const lines = (script[persona.style] ?? []).map((f) => f(plain, late, question.topic));
+  const lines = (script[persona.style] ?? []).map((f) => f(question.a.normalize('NFC'), late, topicName(question.topic)));
   const text = pick(fresh(lines));
   return text ? { kind: 'say', text } : null;
 }
 
 /** Another answer from the same topic, as close in length as possible. */
-function otherAnswer(question, questions, said) {
+function otherAnswer(question, questions, said, lang) {
   const used = new Set([question.a, ...said].map(normalize));
-  const pool = shuffle(questions.filter((x) => x.topic === question.topic && !used.has(normalize(x.a))))
-    .filter((x) => !said.some((s) => normalize(s).includes(normalize(x.a))));
+  const pool = shuffle(questions.filter((x) => x.topic === question.topic && x[lang] && !/\s/.test(x[lang].a))
+    .map((x) => ({ a: x[lang].a }))
+    .filter((x) => !used.has(normalize(x.a)) && !said.some((s) => normalize(s).includes(normalize(x.a)))));
   const length = normalize(question.a).length;
   const off = (x) => Math.abs(normalize(x.a).length - length);
   return pool.sort((x, y) => off(x) - off(y))[0]?.a ?? '';
 }
 
+/** a, e, i, o, u, y, and with accents or rings (å, ä, ö, é…). */
+function isVowel(ch) {
+  return 'aeiouy'.includes(ch.normalize('NFKD')[0].toLowerCase());
+}
+
 function vowels(text) {
-  return (text.match(/[aeiouy]/gi) ?? []).length;
+  return [...text].filter(isVowel).length;
+}
+
+function letterCount(text) {
+  return [...text].filter((ch) => /[\p{L}\p{N}]/u.test(ch)).length;
 }
 
 function pick(list) {

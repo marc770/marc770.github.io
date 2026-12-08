@@ -82,6 +82,21 @@ html, body {
 [data-slot="center"] { grid-area: center; align-items: stretch; justify-content: center; position: relative; }
 [data-slot="bottom"] { grid-area: bottom; justify-content: center; }
 
+/* --- Language buttons (SWE / ENG) --------------------------------------------- */
+
+.lang-switch { display: flex; gap: 2px; padding: 2px; border: 1px solid var(--line); border-radius: 8px; }
+.lang-switch button {
+  padding: 3px 8px;
+  border: 0;
+  border-radius: 6px;
+  font-size: 0.72em;
+  letter-spacing: 0.06em;
+  color: var(--faint);
+  white-space: nowrap;
+}
+.lang-switch button:hover { color: var(--text); }
+.lang-switch button[aria-pressed="true"] { color: var(--bright); background: rgb(255 255 255 / 0.08); }
+
 /* --- Digital timer (js/quiz/segments.js) --------------------------------------- */
 
 .segments { display: flex; gap: 4px; transform: skewX(-5deg); }

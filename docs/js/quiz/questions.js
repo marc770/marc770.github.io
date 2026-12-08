@@ -1,29 +1,79 @@
 /**
- * Loads the questions: the hand-written ones in data/questions.json, plus
- * questions generated from country data (data/countries.min.json, from the
- * MIT-licensed npm package countries-list).
+ * Loads the questions in both languages: the hand-written ones in
+ * data/questions.json, plus questions generated from country data
+ * (data/countries.min.json, from the MIT-licensed npm package countries-list).
  *
- * A question is { topic, q, a }: `a` is the one answer. The player sees it as
+ * A question is { topic, en: { q, a }, sv: { q, a, adapted? } }, and either
+ * language may be missing. `a` is the one answer: the player sees it as
  * blanks, one per character (see blanks.js), so it must be exactly what we
- * want typed.
+ * want typed. `adapted` marks a Swedish question that asks something else
+ * than the English one (because the English one doesn't work in Swedish).
+ * Topics are kept by their English name (see topicName() in i18n.js).
  */
 export async function loadQuestions(base = new URL('../../data/', import.meta.url)) {
   const [own, countries] = await Promise.all([
     fetch(new URL('questions.json', base)).then((r) => r.json()),
     fetch(new URL('countries.min.json', base)).then((r) => r.json()),
   ]);
-  return [...own, ...countryQuestions(countries)];
+  const hand = own.map(({ topic, q, a, sv }) => ({ topic, en: { q, a }, sv: sv ?? null }));
+  return [...hand, ...countryQuestions(countries)];
 }
 
-/** Capital questions, kept to answers without spaces (one "thing"). */
+/**
+ * The questions that can be played in a language, as { topic, q, a, item }
+ * (item is the question with both languages). Answers with spaces are left
+ * out: an answer is one thing.
+ */
+export function inLanguage(questions, lang) {
+  return questions
+    .filter((x) => x[lang] && !/\s/.test(x[lang].a))
+    .map((x) => ({ topic: x.topic, q: x[lang].q, a: x[lang].a, item: x }));
+}
+
+/** Swedish names of capitals where they differ from the English ones. */
+const SV_CAPITALS = {
+  AM: 'Jerevan', AT: 'Wien', BE: 'Bryssel', CN: 'Peking', CU: 'Havanna', CZ: 'Prag',
+  DK: 'Köpenhamn', DZ: 'Alger', EG: 'Kairo', ET: 'Addis Abeba', FI: 'Helsingfors', GR: 'Aten',
+  IQ: 'Bagdad', IR: 'Teheran', IT: 'Rom', KG: 'Bisjkek', LU: 'Luxemburg', NP: 'Katmandu',
+  OM: 'Muskat', PL: 'Warszawa', PT: 'Lissabon', RO: 'Bukarest', RS: 'Belgrad', RU: 'Moskva',
+  SY: 'Damaskus', TJ: 'Dusjanbe', TM: 'Asjchabad', UZ: 'Tasjkent', YE: 'Sanaa',
+};
+
+/** Islands take "på" in Swedish (huvudstaden på Island), other places "i". */
+const SV_ON_ISLAND = new Set([
+  'Island', 'Kuba', 'Cypern', 'Malta', 'Jamaica', 'Madagaskar', 'Sri Lanka', 'Grönland', 'Barbados',
+  'Bahamas', 'Maldiverna', 'Mauritius', 'Seychellerna', 'Komorerna', 'Fiji', 'Samoa', 'Tonga', 'Nauru',
+  'Tuvalu', 'Kiribati', 'Kap Verde', 'Trinidad och Tobago', 'Dominica', 'Grenada', 'Haiti', 'Taiwan',
+  'Bermuda', 'Aruba', 'Curaçao', 'Guam', 'Réunion', 'Mayotte', 'Martinique', 'Guadeloupe', 'Jersey',
+  'Guernsey', 'Isle of Man', 'Palau', 'Vanuatu', 'Sint Maarten', 'Saint-Martin', 'Montserrat',
+  'Anguilla', 'Niue', 'Nya Kaledonien', 'Svalbard och Jan Mayen',
+]);
+const svIn = (place) => `${SV_ON_ISLAND.has(place) || /(öarna|ön)$/.test(place) || place.startsWith('S:t ') ? 'på' : 'i'} ${place}`;
+
+/**
+ * Two questions per country: its capital, and which country a capital
+ * belongs to. Swedish country names come from the browser (Intl.DisplayNames).
+ * Questions that give their own answer away ("the capital of Djibouti") are
+ * left out.
+ */
 function countryQuestions(countries) {
-  const list = Object.values(countries).filter((c) => c.capital && !c.partOf && !/\s/.test(c.capital));
+  let svNames = null;
+  try { svNames = new Intl.DisplayNames(['sv'], { type: 'region' }); } catch { /* old browser: English only */ }
+  const ask = (q, a) => (a && !normalize(q).includes(normalize(a)) ? { q, a } : null);
   const questions = [];
-  for (const c of list) {
-    questions.push({ topic: 'Capitals', q: `What is the capital of ${c.name}?`, a: c.capital });
-    if (!/\s/.test(c.name)) {
-      questions.push({ topic: 'Countries', q: `${c.capital} is the capital of which country?`, a: c.name });
-    }
+  for (const [code, c] of Object.entries(countries)) {
+    if (!c.capital || c.partOf) continue;
+    const svName = svNames?.of(code);
+    const sv = svName && svName !== code ? { name: svName, capital: SV_CAPITALS[code] ?? c.capital } : null;
+    questions.push({
+      topic: 'Capitals',
+      en: ask(`What is the capital of ${c.name}?`, c.capital),
+      sv: sv && ask(`Vad är huvudstaden ${svIn(sv.name)}?`, sv.capital),
+    }, {
+      topic: 'Countries',
+      en: ask(`${c.capital} is the capital of which country?`, c.name),
+      sv: sv && ask(`${sv.capital} är huvudstad i vilket land?`, sv.name),
+    });
   }
   return questions;
 }

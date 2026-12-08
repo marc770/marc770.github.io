@@ -1,13 +1,13 @@
+import { getLang, t, topicName } from '../i18n.js';
 import { createBlanks } from './blanks.js';
 import { BOT_FACE } from './npc.js';
-import { createDeck, isClose, isCorrect } from './questions.js';
+import { createDeck, inLanguage, isClose, isCorrect } from './questions.js';
 import { createSegmentDisplay } from './segments.js';
 import { createStats, renderStats } from './stats.js';
 
 const QUESTION_TIME = 60; // seconds per question
 const PAUSE_AFTER = { correct: 1.4, skipped: 2.2, timeout: 2.6 }; // seconds before the next question
 const MAX_POSTS = 60; // older replies are removed (they have faded out by then)
-const MARKS = { right: ['✓', 'correct'], wrong: ['✗', 'wrong'], close: ['close', 'close: one letter off'] };
 const NAME_KEY = 'quiz:name';
 
 /**
@@ -23,6 +23,9 @@ const NAME_KEY = 'quiz:name';
  *
  * Commands typed in the answer box: /stats, /reset, /name, /npc, /help, plus
  * any in `commands` ({ name: (arg) => … }, see main.js).
+ *
+ * Texts come from i18n.js. `questions` hold both languages (see
+ * questions.js); setLanguage() moves to a new question in the new language.
  */
 export function createQuiz({ questions, npcs = [], commands = {} }) {
   const $ = (id) => document.getElementById(id);
@@ -32,7 +35,7 @@ export function createQuiz({ questions, npcs = [], commands = {} }) {
     input: $('answer'), skip: $('skip'),
     stats: $('stats'), statsBody: $('stats-body'), statsClose: $('stats-close'),
   };
-  const deck = createDeck(questions);
+  let deck = createDeck(inLanguage(questions, getLang()));
   const display = createSegmentDisplay(el.timer, 2);
   const blanks = createBlanks(el.hint);
   const stats = createStats();
@@ -43,7 +46,8 @@ export function createQuiz({ questions, npcs = [], commands = {} }) {
   let tries = 0; // wrong guesses on the current question
   let closeTries = 0; // of those, the ones that were one letter off
   let npcsOn = npcs.length > 0;
-  const me = { name: loadName(), bot: false };
+  let savedName = loadName();
+  const me = { get name() { return savedName ?? t('you'); }, bot: false };
   for (const npc of npcs) npc.onLine = (line) => npcLine(npc, line);
 
   el.form.addEventListener('submit', (e) => {
@@ -58,7 +62,7 @@ export function createQuiz({ questions, npcs = [], commands = {} }) {
     }
     if (isCorrect(guess, current)) {
       post(guess, 'right', me);
-      finish('correct', `Correct! It's ${current.a}.`);
+      finish('correct', t('correct', { a: current.a }));
     } else {
       tries++;
       const close = isClose(guess, current);
@@ -67,7 +71,7 @@ export function createQuiz({ questions, npcs = [], commands = {} }) {
     }
   });
   el.skip.addEventListener('click', () => {
-    if (state === 'asking') finish('skipped', `Skipped. It was ${current.a}.`);
+    if (state === 'asking') finish('skipped', t('skipped', { a: current.a }));
     else next();
     el.input.focus({ preventScroll: true });
   });
@@ -81,26 +85,26 @@ export function createQuiz({ questions, npcs = [], commands = {} }) {
     else if (name === 'reset') {
       stats.reset();
       if (!el.stats.hidden) renderStats(el.statsBody, stats.summary());
-      post('Stats cleared.', 'system');
+      post(t('statsCleared'), 'system');
     } else if (name === 'name') {
       const wanted = arg.replace(/[^\p{L}\p{N} '_.-]/gu, '').trim().slice(0, 20);
-      if (!wanted) return post(`You're ${me.name}. Change it with /name and a new name.`, 'system');
-      me.name = wanted;
+      if (!wanted) return post(t('nameIs', { name: me.name }), 'system');
+      savedName = wanted;
       try { localStorage.setItem(NAME_KEY, wanted); } catch { /* private mode */ }
-      post(`You're now ${wanted}.`, 'system');
+      post(t('nameSet', { name: wanted }), 'system');
     } else if (name === 'npc' || name === 'npcs') {
-      if (!npcs.length) return post('No NPCs in this game. Add ?npcs=1 to the address.', 'system');
+      if (!npcs.length) return post(t('noNpcs'), 'system');
       npcsOn = !npcsOn;
       for (const npc of npcs) {
         if (npcsOn && state === 'asking') npc.start(current);
         if (!npcsOn) npc.stop();
       }
-      post(`${npcs.map(botName).join(', ')} ${npcsOn ? 'joined' : 'left'}.`, 'system');
+      post(t(npcsOn ? 'npcsJoined' : 'npcsLeft', { names: npcs.map(botName).join(', ') }), 'system');
     } else if (commands[name]) commands[name](arg);
     else if (name === 'help' || name === '') {
-      post(`Commands: ${['stats', 'reset', 'name', 'npc', ...Object.keys(commands)].map((c) => `/${c}`).join(', ')}`, 'system');
-    }
-    else post(`Unknown command /${name}. Try /help.`, 'system');
+      const list = ['stats', 'reset', 'name', 'npc', ...Object.keys(commands)].map((c) => `/${c}`).join(', ');
+      post(t('commands', { list }), 'system');
+    } else post(t('unknownCommand', { name }), 'system');
   }
 
   /** The stats panel pauses the quiz while it is open. */
@@ -117,12 +121,12 @@ export function createQuiz({ questions, npcs = [], commands = {} }) {
     tries = 0;
     closeTries = 0;
     if (npcsOn) for (const npc of npcs) npc.start(current);
-    el.topic.textContent = current.topic;
+    el.topic.textContent = topicName(current.topic);
     el.question.textContent = current.q;
     blanks.show(current.a);
     el.questionBar.classList.remove('done');
     el.input.readOnly = false; // readOnly, not disabled: keeps the phone keyboard open
-    el.skip.textContent = 'Skip';
+    el.skip.textContent = t('skip');
     el.input.focus({ preventScroll: true });
     showTime();
   }
@@ -142,6 +146,7 @@ export function createQuiz({ questions, npcs = [], commands = {} }) {
       topic: current.topic,
       q: current.q,
       a: current.a,
+      lang: getLang(),
       result,
       seconds: Math.round((QUESTION_TIME - timeLeft) * 10) / 10,
       tries,
@@ -150,7 +155,7 @@ export function createQuiz({ questions, npcs = [], commands = {} }) {
     });
     blanks.fill(result);
     el.input.readOnly = true;
-    el.skip.textContent = 'Next';
+    el.skip.textContent = t('next');
     el.questionBar.classList.add('done');
     post(message, result === 'correct' ? 'system right' : 'system');
   }
@@ -177,7 +182,8 @@ export function createQuiz({ questions, npcs = [], commands = {} }) {
     }
     body.append(text);
     item.append(stamp, body);
-    const marked = MARKS[kind.split(' ')[0]];
+    const marks = { right: ['✓', t('markRight')], wrong: ['✗', t('markWrong')], close: [t('markClose'), t('markCloseLabel')] };
+    const marked = marks[kind.split(' ')[0]];
     if (marked) {
       const [symbol, label] = marked;
       const mark = document.createElement('span');
@@ -200,10 +206,18 @@ export function createQuiz({ questions, npcs = [], commands = {} }) {
     el.timer.classList.toggle('low', s <= 10);
   }
 
-  if (npcsOn) post(`${npcs.map(botName).join(', ')} joined. /npc sends ${npcs.length > 1 ? 'them' : `${npcs[0].name}`} away.`, 'system');
+  if (npcsOn) post(t('npcsIntro', { names: npcs.map(botName).join(', '), them: npcs.length > 1 ? t('them') : npcs[0].name }), 'system');
   next();
 
   return {
+    /** Starts a new question in the current language (call after setLang). */
+    setLanguage() {
+      deck = createDeck(inLanguage(questions, getLang()));
+      el.skip.textContent = t(state === 'asking' ? 'skip' : 'next');
+      if (!el.stats.hidden) renderStats(el.statsBody, stats.summary());
+      post(t('nowInLanguage'), 'system');
+      next(); // the question that was on screen is dropped, not counted
+    },
     /** Posts a system line; set(text) changes it later (for progress). */
     say(text) {
       const body = post(text, 'system');
@@ -214,10 +228,10 @@ export function createQuiz({ questions, npcs = [], commands = {} }) {
       if (state === 'asking') {
         timeLeft -= dt;
         blanks.update(timeLeft);
-        for (const npc of npcs) npc.update(dt, { timeLeft, pattern: blanks.pattern });
+        for (const npc of npcs) npc.update(dt, { timeLeft, pattern: blanks.pattern, lang: getLang() });
         if (timeLeft <= 0) {
           timeLeft = 0;
-          finish('timeout', `Time's up! It was ${current.a}.`);
+          finish('timeout', t('timeout', { a: current.a }));
         }
         showTime();
       } else if ((pause -= dt) <= 0) {
@@ -231,11 +245,12 @@ function botName(npc) {
   return `${npc.name}\u202f${BOT_FACE}`; // narrow no-break space keeps the face with the name
 }
 
+/** The name set with /name, or null ("Du" / "You" until then). */
 function loadName() {
   try {
-    return localStorage.getItem(NAME_KEY) || 'You';
+    return localStorage.getItem(NAME_KEY) || null;
   } catch {
-    return 'You';
+    return null;
   }
 }
 

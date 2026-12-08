@@ -1,8 +1,11 @@
+import { decimal, t, topicName } from '../i18n.js';
+
 /**
  * Records every finished question and sums it up. The history is saved in
  * localStorage, so all-time stats survive reloads.
  *
- * An entry: { at, topic, q, a, result: 'correct'|'skipped'|'timeout', seconds, tries, close, hints }
+ * An entry: { at, topic, q, a, lang, result: 'correct'|'skipped'|'timeout', seconds, tries, close, hints }
+ *   topic: the English topic name; q, a: as asked, in `lang`;
  *   seconds: time used on the question; tries: wrong guesses before the end;
  *   close: how many of those were one letter off;
  *   hints: letters of the answer shown before the end.
@@ -83,25 +86,26 @@ function save(history) {
 
 /** Fills the stats panel with a session / all-time table and per-topic results. */
 export function renderStats(container, { session, allTime, topics }) {
-  const pct = (s) => (s.accuracy === null ? '–' : `${s.correct} of ${s.answered} (${Math.round(s.accuracy * 100)}%)`);
-  const secs = (v) => (v === null ? '–' : `${v.toFixed(1)} s`);
+  const pct = (s) => (s.accuracy === null ? '–'
+    : t('ofTotal', { correct: s.correct, answered: s.answered, pct: Math.round(s.accuracy * 100) }));
+  const secs = (v) => (v === null ? '–' : t('seconds', { n: decimal(v) }));
   const rows = [
-    ['Answered', session.answered, allTime.answered],
-    ['Correct', pct(session), pct(allTime)],
-    ['Skipped', session.skipped, allTime.skipped],
-    ["Time's up", session.timeout, allTime.timeout],
-    ['Wrong guesses', session.wrongTries, allTime.wrongTries],
-    ['Close guesses (one letter off)', session.closeTries, allTime.closeTries],
-    ['Letters revealed', session.hints, allTime.hints],
-    ['Average time when correct', secs(session.avgSeconds), secs(allTime.avgSeconds)],
-    ['Fastest correct answer', secs(session.fastest), secs(allTime.fastest)],
-    ['Streak now', session.streak, allTime.streak],
-    ['Best streak', session.bestStreak, allTime.bestStreak],
+    [t('statAnswered'), session.answered, allTime.answered],
+    [t('statCorrect'), pct(session), pct(allTime)],
+    [t('statSkipped'), session.skipped, allTime.skipped],
+    [t('statTimeout'), session.timeout, allTime.timeout],
+    [t('statWrong'), session.wrongTries, allTime.wrongTries],
+    [t('statClose'), session.closeTries, allTime.closeTries],
+    [t('statHints'), session.hints, allTime.hints],
+    [t('statAverage'), secs(session.avgSeconds), secs(allTime.avgSeconds)],
+    [t('statFastest'), secs(session.fastest), secs(allTime.fastest)],
+    [t('statStreak'), session.streak, allTime.streak],
+    [t('statBestStreak'), session.bestStreak, allTime.bestStreak],
   ];
 
   const table = document.createElement('table');
   const head = table.createTHead().insertRow();
-  for (const label of ['', 'This session', 'All time']) head.append(cell('th', label));
+  for (const label of ['', t('thisSession'), t('allTime')]) head.append(cell('th', label));
   const body = table.createTBody();
   for (const [label, a, b] of rows) {
     const row = body.insertRow();
@@ -111,8 +115,8 @@ export function renderStats(container, { session, allTime, topics }) {
   const topicList = document.createElement('p');
   topicList.className = 'stats-topics';
   topicList.textContent = topics.length
-    ? `By topic (all time): ${topics.map((t) => `${t.topic} ${t.correct}/${t.answered}`).join(' · ')}`
-    : 'No answers recorded yet.';
+    ? t('byTopic', { list: topics.map((x) => `${topicName(x.topic)} ${x.correct}/${x.answered}`).join(' · ') })
+    : t('noAnswers');
 
   container.replaceChildren(table, topicList);
 }

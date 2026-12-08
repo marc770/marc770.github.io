@@ -1,3 +1,5 @@
+import { t } from '../i18n.js';
+
 /**
  * A seven-segment "digital clock" number display, drawn as SVG. Unlit
  * segments stay faintly visible, like a real LED/LCD display.
@@ -36,7 +38,7 @@ export function createSegmentDisplay(container, digits = 2) {
         const lit = DIGITS[text[i]] ?? '';
         for (const seg of svg.children) seg.classList.toggle('on', lit.includes(seg.dataset.seg));
       });
-      container.setAttribute('aria-label', `${value} seconds left`);
+      container.setAttribute('aria-label', t('secondsLeft', { n: value }));
     },
   };
 }

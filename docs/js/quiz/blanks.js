@@ -1,3 +1,4 @@
+import { t } from '../i18n.js';
 import { shuffle } from './questions.js';
 
 /**
@@ -26,8 +27,8 @@ export function createBlanks(container) {
 
   function describe() {
     const letters = chars.filter((c) => c.letter).length;
-    const pattern = chars.map((c, i) => (c.letter && !cells[i].textContent ? 'blank' : c.ch)).join(' ');
-    said.textContent = `Answer: ${letters} ${letters === 1 ? 'character' : 'characters'}${shown ? `: ${pattern}` : ''}`;
+    const pattern = chars.map((c, i) => (c.letter && !cells[i].textContent ? t('blank') : c.ch)).join(' ');
+    said.textContent = t('blanksSaid', { n: letters }) + (shown ? `: ${pattern}` : '');
   }
 
   return {
