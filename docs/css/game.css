@@ -160,8 +160,9 @@ html, body {
   max-width: 640px;
   list-style: none;
   overflow: hidden;
-  -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 60%);
-  mask-image: linear-gradient(to bottom, transparent 0%, #000 60%);
+  /* Only the top band fades, so history stays readable until it reaches the question. */
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 80px);
+  mask-image: linear-gradient(to bottom, transparent 0, #000 80px);
 }
 .post {
   display: flex;

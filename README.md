@@ -44,7 +44,7 @@ docs/
 The page opens straight into a question. A digital-style timer at the top
 counts down from 60, with the question in a bar under it. Replies are posted
 to a feed with an `hh:mm:ss:mmm` timestamp: the newest at the bottom, older
-ones moving up and fading out before they reach the question. Type the answer
+ones moving up and fading out just before they reach the question. Type the answer
 and press Enter, or skip. When time runs out, the quiz shows the answer and
 moves on.
 
