@@ -7,12 +7,13 @@
 // quick "not modified" answer from the server, so it stays fast.
 //
 // It also cleans up after the old site, which was an installable app whose
-// service worker (also /sw.js) kept its pages in a cache.
+// service worker (also /sw.js) kept its pages in a cache. Caches named
+// webllm/… are kept: they hold the NPC language model (js/quiz/llm.js).
 self.addEventListener('install', () => self.skipWaiting());
 
 self.addEventListener('activate', (event) => {
   event.waitUntil((async () => {
-    const oldCaches = await caches.keys();
+    const oldCaches = (await caches.keys()).filter((key) => !key.startsWith('webllm/'));
     await Promise.all(oldCaches.map((key) => caches.delete(key)));
     await self.clients.claim();
     // Pages that came from the old app's cache: reload them with the real site.

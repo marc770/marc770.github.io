@@ -17,14 +17,14 @@ const NAME_KEY = 'quiz:name';
  * stats.js). Uses the overlay elements in index.html; update(dt) runs 60
  * times a second.
  *
- * NPCs (see npc.js) guess along with you. Their wrong guesses are posted as
- * they are; right and close ones are hidden, so they don't give the answer
- * away. Every post shows who sent it: your name (/name to change it) or the
+ * NPCs (see npc.js) chat along with you: wrong guesses, reactions and vague
+ * hints. Every post shows who sent it: your name (/name to change it) or the
  * NPC's name with a bot face.
  *
- * Commands typed in the answer box: /stats, /reset, /name, /npc, /qr, /help.
+ * Commands typed in the answer box: /stats, /reset, /name, /npc, /help, plus
+ * any in `commands` ({ name: (arg) => … }, see main.js).
  */
-export function createQuiz({ questions, npcs = [] }) {
+export function createQuiz({ questions, npcs = [], commands = {} }) {
   const $ = (id) => document.getElementById(id);
   const el = {
     timer: $('timer'), questionBar: $('question-bar'), topic: $('topic'),
@@ -42,10 +42,9 @@ export function createQuiz({ questions, npcs = [] }) {
   let pause = 0;
   let tries = 0; // wrong guesses on the current question
   let closeTries = 0; // of those, the ones that were one letter off
-  let firstBot = null; // the NPC that got the current question first, if any
   let npcsOn = npcs.length > 0;
   const me = { name: loadName(), bot: false };
-  for (const npc of npcs) npc.onGuess = (text) => npcGuess(npc, text);
+  for (const npc of npcs) npc.onLine = (line) => npcLine(npc, line);
 
   el.form.addEventListener('submit', (e) => {
     e.preventDefault();
@@ -59,8 +58,7 @@ export function createQuiz({ questions, npcs = [] }) {
     }
     if (isCorrect(guess, current)) {
       post(guess, 'right', me);
-      const first = firstBot ? ` ${botName(firstBot)} got there first.` : '';
-      finish('correct', `Correct! It's ${current.a}.${first}`);
+      finish('correct', `Correct! It's ${current.a}.`);
     } else {
       tries++;
       const close = isClose(guess, current);
@@ -98,8 +96,10 @@ export function createQuiz({ questions, npcs = [] }) {
         if (!npcsOn) npc.stop();
       }
       post(`${npcs.map(botName).join(', ')} ${npcsOn ? 'joined' : 'left'}.`, 'system');
-    } else if (name === 'qr') location.href = new URL('qr/', location.href).href;
-    else if (name === 'help' || name === '') post('Commands: /stats, /reset, /name, /npc, /qr', 'system');
+    } else if (commands[name]) commands[name](arg);
+    else if (name === 'help' || name === '') {
+      post(`Commands: ${['stats', 'reset', 'name', 'npc', ...Object.keys(commands)].map((c) => `/${c}`).join(', ')}`, 'system');
+    }
     else post(`Unknown command /${name}. Try /help.`, 'system');
   }
 
@@ -116,7 +116,6 @@ export function createQuiz({ questions, npcs = [] }) {
     timeLeft = QUESTION_TIME;
     tries = 0;
     closeTries = 0;
-    firstBot = null;
     if (npcsOn) for (const npc of npcs) npc.start(current);
     el.topic.textContent = current.topic;
     el.question.textContent = current.q;
@@ -128,18 +127,10 @@ export function createQuiz({ questions, npcs = [] }) {
     showTime();
   }
 
-  /** An NPC's guess. Right and close ones are hidden so the answer stays secret. */
-  function npcGuess(npc, text) {
+  /** An NPC's line: a wrong guess (marked ✗) or something it says. */
+  function npcLine(npc, { kind, text }) {
     if (state !== 'asking') return;
-    if (isCorrect(text, current)) {
-      npc.stop();
-      firstBot ??= npc;
-      post('got it', 'right hidden', npc);
-    } else if (isClose(text, current)) {
-      post('•'.repeat([...text].length), 'close hidden', npc);
-    } else {
-      post(text, 'wrong', npc);
-    }
+    post(text, kind === 'guess' ? 'wrong' : 'say', npc);
   }
 
   function finish(result, message) {
@@ -197,6 +188,7 @@ export function createQuiz({ questions, npcs = [] }) {
     }
     el.feed.append(item);
     while (el.feed.children.length > MAX_POSTS) el.feed.firstElementChild.remove();
+    return body;
   }
 
   let shownSeconds = -1;
@@ -212,6 +204,11 @@ export function createQuiz({ questions, npcs = [] }) {
   next();
 
   return {
+    /** Posts a system line; set(text) changes it later (for progress). */
+    say(text) {
+      const body = post(text, 'system');
+      return { set: (t) => { body.textContent = t; } };
+    },
     update(dt) {
       if (!el.stats.hidden) return; // paused while the stats are shown
       if (state === 'asking') {

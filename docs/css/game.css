@@ -188,7 +188,7 @@ html, body {
 .post.system .text { color: var(--text); font-style: italic; }
 .post .who { font-weight: 600; font-style: normal; color: var(--muted); }
 .post.bot .who { color: var(--npc); }
-.post.hidden .text { font-style: italic; }
+.post.say .text { color: var(--text); }
 @keyframes post-in { from { opacity: 0; } }
 
 /* --- Answer box ----------------------------------------------------------------- */

@@ -24,7 +24,8 @@ docs/
   js/main.js          loads the questions, starts the quiz and the loop
   js/quiz/quiz.js     the quiz: 60-second timer, answering, skipping
   js/quiz/blanks.js   the answer as blanks (_ A _ _ _), with letters shown as time runs out
-  js/quiz/npc.js      NPC players (bots) that guess along with you
+  js/quiz/npc.js      NPC players: characters, scripted lines, the no-spoilers check
+  js/quiz/llm.js      optional in-browser language model for the NPCs (WebLLM, /llm)
   js/quiz/questions.js  loads questions, picks random topics, checks answers
   js/quiz/segments.js the seven-segment timer digits (SVG)
   js/quiz/stats.js    records every question's result; the /stats panel
@@ -35,9 +36,6 @@ docs/
     input.js          keyboard + touch/mouse for a canvas game (not used by the quiz)
   data/questions.json hand-written questions
   data/countries.min.json  country data from the npm package countries-list (MIT)
-  qr/                 helper page: makes a Christmas QR code that links to the game
-  lib/qrcode.js       QR code encoder (no dependencies)
-  lib/vendor/         jsQR, used by the helper page to check that codes scan
   sw.js               makes visits use the latest files (see below)
   favicon.svg
 ```
@@ -76,23 +74,40 @@ on screen until you ask. Type these commands in the answer box:
 | `/reset` | clears the recorded stats |
 | `/name Alex` | sets the name shown on your replies (saved in the browser; "You" until set) |
 | `/npc`   | sends the NPCs away, or brings them back |
-| `/qr`    | opens the Christmas QR helper page |
+| `/llm`   | NPCs write their own lines with a small in-browser language model (see below) |
 | `/help`  | lists the commands |
 
 ### NPC players (experimental)
 
-NPCs are bots with made-up names that guess along with you. Every reply in the
-feed shows who sent it: `You: Oslo`, or `Kyle 🤖: Bergen` for an NPC. Wrong
-NPC guesses are shown as they are. Right and close ones are hidden ("got it",
-or dots marked close), so they don't give the answer away. If an NPC gets
-there first, your "Correct!" line says so. There is one NPC by default; add
-`?npcs=0` to `?npcs=4` to the address for none or more.
+NPCs are characters with quirks who chat along with you. None of them is any
+good at the quiz: some post wrong guesses, others post reactions and vague
+hints, so they work as extra hinters. Every reply in the feed shows who sent
+it: `You: Oslo`, or `Kyle 🤖: Lyon. Obviously.` for an NPC.
 
-An NPC's brain is any object with `guess({ topic, q, pattern, timeLeft, tried })`
-that returns a guess, or a Promise of one. `pattern` is the blanks as the
-player sees them, such as `_ A _ _ _`. The brain for now is a scripted stand-in
-(`scriptedBrain` in `js/quiz/npc.js`) that peeks at the answer. A small
-language model running in the browser can take its place with the same shape.
+| NPC | Quirk |
+|-----|-------|
+| Kyle 🤖  | overconfident; always sure, always wrong (wrong guesses, marked ✗) |
+| Saga 🤖  | cheerful and confused; guesses something related but wrong |
+| Mira 🤖  | speaks in riddles; drops vague clues (vowels, first and last letter) |
+| Bosse 🤖 | grumpy; complains about the question, sometimes lets a hint slip |
+
+Two NPCs join by default; add `?npcs=0` to `?npcs=4` to the address for
+fewer or more. NPCs never give the answer away: any line that contains it,
+a word containing it, or a word one or two letters off ("Rudolf" for
+Rudolph) is dropped (`leaks()` in `js/quiz/npc.js`).
+
+**Scripted or language model.** By default the NPCs use scripted lines. Type
+`/llm` (or add `?llm` to the address) and they write their own lines with a
+small language model running in your browser:
+[WebLLM](https://webllm.mlc.ai/) (Apache-2.0) with Qwen2.5 0.5B Instruct
+(Apache-2.0). It needs a browser with WebGPU (recent Chrome or Edge,
+Safari 26). The model is about 290 MB, downloaded once from Hugging Face and
+then kept by the browser; it runs in a Web Worker (`js/quiz/llm-worker.js`).
+`/llm off` goes back to scripted lines. `/llm <model id>` or `?llm=<model id>`
+tries another model from WebLLM's list, for example
+`Llama-3.2-1B-Instruct-q4f16_1-MLC` (bigger and a bit smarter, but under
+Meta's Llama licence). Model lines that are empty, repeated or off-task are
+swapped for a scripted line.
 
 Add questions to `data/questions.json`:
 
@@ -110,18 +125,6 @@ without spaces are used.
 The UI overlay has slots (`top-left`, `top`, `top-right`, `question`,
 `center`, `bottom`) for more UI. Taps go through the overlay to the
 canvas, except on links, buttons, inputs and elements with `data-interactive`.
-
-### The QR helper (`/qr/`)
-
-It isn't linked from the quiz. Open https://marc770.github.io/qr/ or type `/qr` in the answer box.
-
-The helper page makes festive codes with colour themes, baubles in the corners,
-a picture in the middle, a card or gift-tag frame, and a caption. You can
-download them as PNG or SVG, or print 1, 4 or 9 per A4 page. It defaults to the
-game's address. Every design reads its own code back in the browser, using the
-built-in `BarcodeDetector` or jsQR as a fallback, so you can see that it scans
-before you print. A code with a centre picture always uses error correction
-level H.
 
 ## The old site
 
