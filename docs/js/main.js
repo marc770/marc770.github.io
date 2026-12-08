@@ -129,14 +129,15 @@ async function loadModels(model) {
   job = controller;
   const { name, mb } = modelInfo(model);
   const withTranslator = getLang() === 'sv' && !translator;
-  const parts = { llm: 0, translator: 0, downloading: false };
+  const parts = { llm: 0, translator: 0, downloading: null }; // null until the model reports a step
   const weight = { llm: mb ?? 1000, translator: withTranslator ? TRANSLATOR_MB : 0 };
   const line = quiz.say(t('llmLoading'));
   const show = () => {
     const done = parts.llm * weight.llm + parts.translator * weight.translator;
     const pct = Math.floor((done / (weight.llm + weight.translator)) * 100);
     loading.progress(pct, parts.downloading);
-    line.set(t(parts.downloading ? 'llmDownloading' : 'llmStarting', { model: name, pct }));
+    const key = parts.downloading === null ? 'llmBusy' : parts.downloading ? 'llmDownloading' : 'llmStarting';
+    line.set(t(key, { model: name, pct }));
   };
   loading.loading(sizeOf(model), () => useLlm('off'));
   const translating = withTranslator

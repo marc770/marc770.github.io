@@ -9,7 +9,7 @@ import { decimal, t } from '../i18n.js';
  *   loading(info, onCancel) opens it. "Play while it loads" closes the
  *                           screen and the load goes on; "Cancel" closes it
  *                           and calls onCancel.
- *   progress(pct, downloading)
+ *   progress(pct, downloading)  downloading: true, false (starting) or null (not known yet)
  *   close()
  *
  * info is { name, mb }: the model's name and the download size in MB (null
@@ -55,7 +55,8 @@ export function createLoadingScreen() {
     el.about.textContent = mb ? t('loadingAbout', { model: name, size: size(mb) }) : t('loadingAboutNoSize', { model: name });
     el.bar.style.width = `${state.pct}%`;
     el.track.setAttribute('aria-valuenow', String(state.pct));
-    el.status.textContent = t(state.downloading ? 'loadingDownloading' : 'loadingStarting', { pct: state.pct });
+    const key = state.downloading === null ? 'loadingBusy' : state.downloading ? 'loadingDownloading' : 'loadingStarting';
+    el.status.textContent = t(key, { pct: state.pct });
     el.yes.textContent = t('loadingPlay');
     el.no.textContent = t('loadingCancel');
   }
@@ -65,7 +66,7 @@ export function createLoadingScreen() {
       return state !== null;
     },
     loading(info, onCancel) {
-      open({ info, pct: 0, downloading: false, onCancel });
+      open({ info, pct: 0, downloading: null, onCancel });
     },
     progress(pct, downloading) {
       if (!state) return;
