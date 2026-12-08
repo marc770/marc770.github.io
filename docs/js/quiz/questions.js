@@ -3,8 +3,9 @@
  * questions generated from country data (data/countries.min.json, from the
  * MIT-licensed npm package countries-list).
  *
- * A question is { topic, q, a, accept? }: `a` is the answer shown to the
- * player, `accept` lists other answers that also count.
+ * A question is { topic, q, a }: `a` is the one answer. The player sees it as
+ * blanks, one per character (see blanks.js), so it must be exactly what we
+ * want typed.
  */
 export async function loadQuestions(base = new URL('../../data/', import.meta.url)) {
   const [own, countries] = await Promise.all([
@@ -53,16 +54,10 @@ export function createDeck(questions) {
   };
 }
 
-/** True if the guess matches the answer, ignoring case, accents and small typos. */
+/** True if the guess is the answer, ignoring case, accents, spaces and punctuation. */
 export function isCorrect(guess, question) {
   const g = normalize(guess);
-  if (!g) return false;
-  return [question.a, ...(question.accept ?? [])].map(normalize).some((answer) => {
-    if (g === answer) return true;
-    if (/^\d+$/.test(answer)) return false; // numbers must be exact
-    const allowed = answer.length >= 9 ? 2 : answer.length >= 5 ? 1 : 0;
-    return allowed > 0 && levenshtein(g, answer) <= allowed;
-  });
+  return g !== '' && g === normalize(question.a);
 }
 
 export function normalize(text) {
@@ -75,23 +70,11 @@ export function normalize(text) {
     .replace(/[^a-z0-9]/g, '');
 }
 
-function levenshtein(a, b) {
-  let prev = Array.from({ length: b.length + 1 }, (_, i) => i);
-  for (let i = 1; i <= a.length; i++) {
-    const row = [i];
-    for (let j = 1; j <= b.length; j++) {
-      row[j] = Math.min(prev[j] + 1, row[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
-    }
-    prev = row;
-  }
-  return prev[b.length];
-}
-
 function pick(list) {
   return list[Math.floor(Math.random() * list.length)];
 }
 
-function shuffle(list) {
+export function shuffle(list) {
   for (let i = list.length - 1; i > 0; i--) {
     const j = Math.floor(Math.random() * (i + 1));
     [list[i], list[j]] = [list[j], list[i]];

@@ -1,3 +1,4 @@
+import { createBlanks } from './blanks.js';
 import { createDeck, isCorrect } from './questions.js';
 import { createSegmentDisplay } from './segments.js';
 import { createStats, renderStats } from './stats.js';
@@ -7,8 +8,9 @@ const PAUSE_AFTER = { correct: 1.4, skipped: 2.2, timeout: 2.6 }; // seconds bef
 const MAX_POSTS = 60; // older replies are removed (they have faded out by then)
 
 /**
- * The quiz: one question at a time, 60 seconds each. Replies are posted to a
- * feed with a timestamp, and every question's result is recorded (see
+ * The quiz: one question at a time, 60 seconds each. The answer is shown as
+ * blanks, and a few letters appear as time runs out (see blanks.js). Replies
+ * are posted to a feed with a timestamp, and every question's result is recorded (see
  * stats.js). Uses the overlay elements in index.html; update(dt) runs 60
  * times a second.
  *
@@ -18,12 +20,13 @@ export function createQuiz({ questions }) {
   const $ = (id) => document.getElementById(id);
   const el = {
     timer: $('timer'), questionBar: $('question-bar'), topic: $('topic'),
-    question: $('question'), feed: $('feed'), form: $('answer-form'),
+    question: $('question'), hint: $('hint'), feed: $('feed'), form: $('answer-form'),
     input: $('answer'), skip: $('skip'),
     stats: $('stats'), statsBody: $('stats-body'), statsClose: $('stats-close'),
   };
   const deck = createDeck(questions);
   const display = createSegmentDisplay(el.timer, 2);
+  const blanks = createBlanks(el.hint);
   const stats = createStats();
   let current = null;
   let state = 'asking'; // 'asking' | 'reveal'
@@ -81,6 +84,7 @@ export function createQuiz({ questions }) {
     tries = 0;
     el.topic.textContent = current.topic;
     el.question.textContent = current.q;
+    blanks.show(current.a);
     el.questionBar.classList.remove('done');
     el.input.readOnly = false; // readOnly, not disabled: keeps the phone keyboard open
     el.skip.textContent = 'Skip';
@@ -99,7 +103,9 @@ export function createQuiz({ questions }) {
       result,
       seconds: Math.round((QUESTION_TIME - timeLeft) * 10) / 10,
       tries,
+      hints: blanks.revealed,
     });
+    blanks.fill(result);
     el.input.readOnly = true;
     el.skip.textContent = 'Next';
     el.questionBar.classList.add('done');
@@ -146,6 +152,7 @@ export function createQuiz({ questions }) {
       if (!el.stats.hidden) return; // paused while the stats are shown
       if (state === 'asking') {
         timeLeft -= dt;
+        blanks.update(timeLeft);
         if (timeLeft <= 0) {
           timeLeft = 0;
           finish('timeout', `Time's up! It was ${current.a}.`);

@@ -22,7 +22,8 @@ docs/
   index.html          the quiz window: a background canvas + an HTML UI overlay with slots
   css/game.css
   js/main.js          loads the questions, starts the quiz and the loop
-  js/quiz/quiz.js     the quiz: 60-second timer, answering, skipping, score
+  js/quiz/quiz.js     the quiz: 60-second timer, answering, skipping
+  js/quiz/blanks.js   the answer as blanks (_ A _ _ _), with letters shown as time runs out
   js/quiz/questions.js  loads questions, picks random topics, checks answers
   js/quiz/segments.js the seven-segment timer digits (SVG)
   js/quiz/stats.js    records every question's result; the /stats panel
@@ -43,19 +44,26 @@ docs/
 ### The quiz
 
 The page opens straight into a question. A digital-style timer at the top
-counts down from 60, with the question in a bar under it. Replies are posted
+counts down from 60, with the question in a bar under it. Under the question,
+the answer is shown as blanks, one per letter, with its length the way
+crosswords write it: `_ _ _ _ _ (5)`, or `_ _ _ _ - _ _ - _ _ _ _ _ _ (4-2-6)`
+for Port-au-Prince. Hyphens and apostrophes are shown from the start. With
+30, 20 and 10 seconds left, one random letter is filled in (`_ A _ _ _`), but
+never more than a third of the letters, so answers of 1 or 2 letters get no
+help. When the question ends, the whole answer fills in. Replies are posted
 to a feed with an `hh:mm:ss:mmm` timestamp: the newest at the bottom, older
 ones moving up and fading out just before they reach the question. Type the answer
 and press Enter, or skip. When time runs out, the quiz shows the answer and
 moves on.
 
 Each new question comes from a random topic, never the same topic twice in a
-row. Within a topic, every question is used before any repeats. Answers are a single thing,
-mostly one word. Case, accents and small typos are ignored, for example
-"stokholm" counts. Numbers must be exact.
+row. Within a topic, every question is used before any repeats. Each question
+has exactly one answer, mostly a single word, and you must spell it the way the
+blanks show. Case, accents, spaces and punctuation are ignored, for example
+"brasilia" and "portauprince" count. Typos do not.
 
 Every finished question is recorded: topic, result (correct, skipped or
-time's up), seconds used and wrong guesses. The record is saved in the
+time's up), seconds used, wrong guesses and letters revealed. The record is saved in the
 browser's localStorage, so all-time stats survive reloads. Nothing is shown
 on screen until you ask. Type these commands in the answer box:
 
@@ -69,11 +77,11 @@ on screen until you ask. Type these commands in the answer box:
 Add questions to `data/questions.json`:
 
 ```json
-{ "topic": "Space", "q": "Which planet is closest to the Sun?", "a": "Mercury", "accept": ["merkurius"] }
+{ "topic": "Space", "q": "Which planet is closest to the Sun?", "a": "Mercury" }
 ```
 
-`a` is the answer shown to players. `accept` (optional) lists other answers
-that also count. The Capitals and Countries topics are generated from
+`a` is the one answer. Players see it as blanks, so write it exactly as it
+should be typed, without spaces. The Capitals and Countries topics are generated from
 `data/countries.min.json`, which comes from the
 [countries-list](https://www.npmjs.com/package/countries-list) npm package
 (MIT, see `data/countries-list.LICENSE.txt`). Only capitals and country names
