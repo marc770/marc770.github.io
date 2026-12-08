@@ -25,6 +25,7 @@ docs/
   js/quiz/quiz.js     the quiz: 60-second timer, answering, skipping, score
   js/quiz/questions.js  loads questions, picks random topics, checks answers
   js/quiz/segments.js the seven-segment timer digits (SVG)
+  js/quiz/stats.js    records every question's result; the /stats panel
   js/ui.js            helper to add things to the overlay slots
   js/engine/
     loop.js           fixed 60 Hz update + render each frame
@@ -53,6 +54,18 @@ row. Within a topic, every question is used before any repeats. Answers are a si
 mostly one word. Case, accents and small typos are ignored, for example
 "stokholm" counts. Numbers must be exact.
 
+Every finished question is recorded: topic, result (correct, skipped or
+time's up), seconds used and wrong guesses. The record is saved in the
+browser's localStorage, so all-time stats survive reloads. Nothing is shown
+on screen until you ask. Type these commands in the answer box:
+
+| Command  | What it does |
+|----------|--------------|
+| `/stats` | shows this session and all-time stats (the quiz pauses; Esc closes) |
+| `/reset` | clears the recorded stats |
+| `/qr`    | opens the Christmas QR helper page |
+| `/help`  | lists the commands |
+
 Add questions to `data/questions.json`:
 
 ```json
@@ -71,6 +84,8 @@ The UI overlay has slots (`top-left`, `top`, `top-right`, `question`,
 canvas, except on links, buttons, inputs and elements with `data-interactive`.
 
 ### The QR helper (`/qr/`)
+
+It isn't linked from the quiz. Open https://marc770.github.io/qr/ or type `/qr` in the answer box.
 
 The helper page makes festive codes with colour themes, baubles in the corners,
 a picture in the middle, a card or gift-tag frame, and a caption. You can

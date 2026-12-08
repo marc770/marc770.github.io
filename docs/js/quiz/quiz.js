@@ -1,5 +1,6 @@
 import { createDeck, isCorrect } from './questions.js';
 import { createSegmentDisplay } from './segments.js';
+import { createStats, renderStats } from './stats.js';
 
 const QUESTION_TIME = 60; // seconds per question
 const PAUSE_AFTER = { correct: 1.4, skipped: 2.2, timeout: 2.6 }; // seconds before the next question
@@ -7,24 +8,28 @@ const MAX_POSTS = 60; // older replies are removed (they have faded out by then)
 
 /**
  * The quiz: one question at a time, 60 seconds each. Replies are posted to a
- * feed with a timestamp. Uses the overlay elements in index.html;
- * update(dt) runs 60 times a second.
+ * feed with a timestamp, and every question's result is recorded (see
+ * stats.js). Uses the overlay elements in index.html; update(dt) runs 60
+ * times a second.
+ *
+ * Commands typed in the answer box: /stats, /reset, /qr, /help.
  */
 export function createQuiz({ questions }) {
   const $ = (id) => document.getElementById(id);
   const el = {
-    timer: $('timer'), score: $('score'), questionBar: $('question-bar'),
-    topic: $('topic'), question: $('question'), feed: $('feed'),
-    form: $('answer-form'), input: $('answer'), skip: $('skip'),
+    timer: $('timer'), questionBar: $('question-bar'), topic: $('topic'),
+    question: $('question'), feed: $('feed'), form: $('answer-form'),
+    input: $('answer'), skip: $('skip'),
+    stats: $('stats'), statsBody: $('stats-body'), statsClose: $('stats-close'),
   };
   const deck = createDeck(questions);
   const display = createSegmentDisplay(el.timer, 2);
+  const stats = createStats();
   let current = null;
   let state = 'asking'; // 'asking' | 'reveal'
   let timeLeft = QUESTION_TIME;
   let pause = 0;
-  let correct = 0;
-  let asked = 0;
+  let tries = 0; // wrong guesses on the current question
 
   el.form.addEventListener('submit', (e) => {
     e.preventDefault();
@@ -32,11 +37,12 @@ export function createQuiz({ questions }) {
     const guess = el.input.value.trim();
     if (!guess) return el.input.focus();
     el.input.value = '';
+    if (guess.startsWith('/')) return command(guess.slice(1).toLowerCase());
     if (isCorrect(guess, current)) {
-      correct++;
       post(guess, 'right');
       finish('correct', `Correct! It's ${current.a}.`);
     } else {
+      tries++;
       post(guess, 'wrong');
     }
   });
@@ -45,11 +51,34 @@ export function createQuiz({ questions }) {
     else next();
     el.input.focus({ preventScroll: true });
   });
+  el.statsClose.addEventListener('click', () => showStats(false));
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && !el.stats.hidden) showStats(false);
+  });
+
+  function command(name) {
+    if (name === 'stats' || name === 'score') showStats(el.stats.hidden);
+    else if (name === 'reset') {
+      stats.reset();
+      if (!el.stats.hidden) renderStats(el.statsBody, stats.summary());
+      post('Stats cleared.', 'system');
+    } else if (name === 'qr') location.href = new URL('qr/', location.href).href;
+    else if (name === 'help' || name === '') post('Commands: /stats, /reset, /qr', 'system');
+    else post(`Unknown command /${name}. Try /help.`, 'system');
+  }
+
+  /** The stats panel pauses the quiz while it is open. */
+  function showStats(open) {
+    if (open) renderStats(el.statsBody, stats.summary());
+    el.stats.hidden = !open;
+    el.input.focus({ preventScroll: true });
+  }
 
   function next() {
     current = deck.next();
     state = 'asking';
     timeLeft = QUESTION_TIME;
+    tries = 0;
     el.topic.textContent = current.topic;
     el.question.textContent = current.q;
     el.questionBar.classList.remove('done');
@@ -59,18 +88,25 @@ export function createQuiz({ questions }) {
     showTime();
   }
 
-  function finish(kind, message) {
-    asked++;
+  function finish(result, message) {
     state = 'reveal';
-    pause = PAUSE_AFTER[kind];
+    pause = PAUSE_AFTER[result];
+    stats.record({
+      at: Date.now(),
+      topic: current.topic,
+      q: current.q,
+      a: current.a,
+      result,
+      seconds: Math.round((QUESTION_TIME - timeLeft) * 10) / 10,
+      tries,
+    });
     el.input.readOnly = true;
     el.skip.textContent = 'Next';
     el.questionBar.classList.add('done');
-    post(message, kind === 'correct' ? 'system right' : 'system');
-    el.score.textContent = `Score ${correct}/${asked}`;
+    post(message, result === 'correct' ? 'system right' : 'system');
   }
 
-  /** Adds a reply to the bottom of the feed, stamped hh:mm:ss:mmm. */
+  /** Adds a line to the bottom of the feed, stamped hh:mm:ss:mmm. */
   function post(text, kind) {
     const item = document.createElement('li');
     item.className = `post ${kind}`;
@@ -107,6 +143,7 @@ export function createQuiz({ questions }) {
 
   return {
     update(dt) {
+      if (!el.stats.hidden) return; // paused while the stats are shown
       if (state === 'asking') {
         timeLeft -= dt;
         if (timeLeft <= 0) {

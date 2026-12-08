@@ -18,15 +18,11 @@
          Taps pass through to the canvas, except on links, buttons, inputs
          and anything with the data-interactive attribute. -->
     <div class="ui" id="ui">
-      <div class="slot" data-slot="top-left">
-        <span class="score" id="score">Score 0/0</span>
-      </div>
+      <div class="slot" data-slot="top-left"></div>
       <div class="slot" data-slot="top">
         <div class="timer" id="timer" role="timer"></div>
       </div>
-      <div class="slot" data-slot="top-right">
-        <a class="qr-link" href="qr/" title="Make a Christmas QR code that links here">QR code</a>
-      </div>
+      <div class="slot" data-slot="top-right"></div>
       <div class="slot" data-slot="question">
         <section class="question-bar" id="question-bar" aria-live="polite">
           <span class="topic" id="topic">Loading…</span>
@@ -35,6 +31,15 @@
       </div>
       <div class="slot" data-slot="center">
         <ol class="feed" id="feed" aria-label="Your replies" aria-live="polite"></ol>
+        <!-- Opened with /stats in the answer box (see js/quiz/stats.js). -->
+        <section class="stats" id="stats" aria-label="Stats" data-interactive hidden>
+          <div class="stats-header">
+            <h2>Stats</h2>
+            <button type="button" class="secondary" id="stats-close">Close</button>
+          </div>
+          <div id="stats-body"></div>
+          <p class="stats-hint">Paused. /reset clears the stats, Esc closes.</p>
+        </section>
       </div>
       <div class="slot" data-slot="bottom">
         <form class="answer-form" id="answer-form" autocomplete="off">

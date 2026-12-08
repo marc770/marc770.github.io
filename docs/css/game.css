@@ -77,18 +77,8 @@ html, body {
 [data-slot="top"] { grid-area: top; justify-content: center; }
 [data-slot="top-right"] { grid-area: top-right; align-self: start; justify-content: flex-end; }
 [data-slot="question"] { grid-area: question; justify-content: center; margin-top: clamp(8px, 2vh, 24px); }
-[data-slot="center"] { grid-area: center; align-items: stretch; justify-content: center; }
+[data-slot="center"] { grid-area: center; align-items: stretch; justify-content: center; position: relative; }
 [data-slot="bottom"] { grid-area: bottom; justify-content: center; }
-
-.score { font-size: 0.87em; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
-
-.qr-link {
-  color: var(--faint);
-  font-size: 0.8em;
-  text-decoration: none;
-  white-space: nowrap;
-}
-.qr-link:hover, .qr-link:focus-visible { color: var(--muted); }
 
 /* --- Digital timer (js/quiz/segments.js) --------------------------------------- */
 
@@ -194,7 +184,34 @@ button {
 button:hover { border-color: rgb(255 255 255 / 0.3); color: var(--bright); }
 button.primary { background: rgb(255 255 255 / 0.08); }
 button.secondary { color: var(--muted); border-color: transparent; }
-button:focus-visible, .qr-link:focus-visible { outline: 1px solid var(--muted); outline-offset: 2px; }
+button:focus-visible { outline: 1px solid var(--muted); outline-offset: 2px; }
+
+/* --- Stats panel (/stats) -------------------------------------------------------- */
+
+.stats {
+  position: absolute;
+  inset: clamp(8px, 1.5vh, 16px) 0;
+  margin: 0 auto;
+  width: var(--content);
+  overflow: auto;
+  padding: clamp(14px, 2vh, 24px) clamp(14px, 2vw, 28px);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--bg);
+  white-space: normal;
+  z-index: 2; /* above the replies (their fade mask makes them a layer of their own) */
+}
+.stats[hidden] { display: none; }
+.stats-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+.stats h2 { margin: 0; font-size: 1em; font-weight: 600; color: var(--bright); }
+.stats-header button { padding: 6px 12px; }
+.stats table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.stats th, .stats td { padding: 7px 4px; border-bottom: 1px solid var(--line); text-align: right; }
+.stats th[scope="row"], .stats thead th:first-child { text-align: left; font-weight: 400; color: var(--muted); }
+.stats thead th { font-size: 0.8em; font-weight: 500; letter-spacing: 0.06em; text-transform: uppercase; color: var(--faint); }
+.stats td { color: var(--bright); }
+.stats-topics { margin: 14px 0 0; color: var(--muted); font-size: 0.9em; line-height: 1.6; }
+.stats-hint { margin: 14px 0 0; color: var(--faint); font-size: 0.8em; }
 
 @media (prefers-reduced-motion: reduce) {
   .post { animation: none; }
