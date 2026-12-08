@@ -18,7 +18,13 @@
          Taps pass through to the canvas, except on links, buttons, inputs
          and anything with the data-interactive attribute. -->
     <div class="ui" id="ui">
-      <div class="slot" data-slot="top-left"></div>
+      <div class="slot" data-slot="top-left">
+        <!-- This game's topic, and a dot per correct answer: 5 wins (see js/quiz/quiz.js). -->
+        <section class="game-topic" aria-label="Ämne" data-i18n-aria-label="topicLabel">
+          <span class="topic" id="topic" data-i18n="loading">Laddar…</span>
+          <span class="goal" id="goal" role="img"></span>
+        </section>
+      </div>
       <div class="slot" data-slot="top">
         <div class="timer" id="timer" role="timer"></div>
       </div>
@@ -28,10 +34,14 @@
           <button type="button" data-lang="sv" lang="sv" title="Svenska"><span aria-hidden="true">🇸🇪</span> SWE</button>
           <button type="button" data-lang="en" lang="en" title="English"><span aria-hidden="true">🇬🇧</span> ENG</button>
         </div>
+        <!-- This game's wrong guesses and the average time of the correct answers. -->
+        <dl class="score" aria-label="Poäng" data-i18n-aria-label="scoreLabel">
+          <div><dt data-i18n="scoreWrong">Fel</dt><dd id="score-wrong">0</dd></div>
+          <div><dt data-i18n="scoreAvg">Snitt</dt><dd id="score-avg">–</dd></div>
+        </dl>
       </div>
       <div class="slot" data-slot="question">
         <section class="question-bar" id="question-bar" aria-live="polite">
-          <span class="topic" id="topic" data-i18n="loading">Laddar…</span>
           <h1 class="question" id="question"></h1>
           <!-- The answer as blanks: _ A _ _ _ (5) (see js/quiz/blanks.js). -->
           <p class="hint" id="hint"></p>
@@ -50,13 +60,21 @@
         </section>
         <!-- While the NPCs' language model loads: the NPCs wake up one by one
              (see js/quiz/loading.js). The quiz waits while it is open. -->
-        <section class="loading" id="loading" aria-labelledby="loading-title" data-interactive hidden>
+        <section class="overlay loading" id="loading" aria-labelledby="loading-title" data-interactive hidden>
           <div class="loading-faces" id="loading-faces"></div>
           <h2 id="loading-title"></h2>
           <p class="loading-status" id="loading-status" role="progressbar" aria-labelledby="loading-title"
              aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"></p>
           <p class="loading-note" id="loading-note" hidden></p>
           <button type="button" class="secondary" id="loading-play"></button>
+        </section>
+        <!-- The end of a game: 5 correct in the topic (see js/quiz/quiz.js). -->
+        <section class="overlay game-over" id="game-over" aria-labelledby="game-over-goal" data-interactive hidden>
+          <p class="game-over-topic" id="game-over-topic"></p>
+          <div class="goal big" aria-hidden="true"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i></div>
+          <h2 id="game-over-goal"></h2>
+          <dl class="game-over-stats" id="game-over-stats"></dl>
+          <button type="button" class="primary" id="new-game" data-i18n="newTopic">Nytt ämne</button>
         </section>
       </div>
       <div class="slot" data-slot="bottom">

@@ -48,7 +48,20 @@ docs/
 
 The quiz is in Swedish by default. The **SWE / ENG** buttons in the top right
 corner switch language. The choice is saved in the browser, and switching starts
-a new question in the other language.
+a new question in the other language (the game goes on).
+
+**A game is one topic, and 5 correct answers win it.** Each game draws a
+topic at random (never the last game's). The topic panel in the top left
+corner shows the topic and five dots, one filled for each correct answer. The
+score panel under the language buttons shows the game's wrong guesses (**Fel**)
+and the average time of the correct answers (**Snitt**). After the fifth
+correct answer, a summary shows the time played, wrong guesses, average and
+fastest answer (and missed questions, if any); **Nytt ämne** (New topic), the
+button next to the answer box or Enter starts the next game. The timer waits
+while the summary is open. Within a game, a question you answered correctly
+does not come back; missed ones come back once the topic's other questions are
+used. Every topic has 10 to 12 questions (Capitals and Countries have
+hundreds).
 
 The page opens straight into a question. A digital-style timer at the top
 counts down from 60, with the question in a bar under it. Under the question,
@@ -63,8 +76,7 @@ ones moving up and fading out just before they reach the question. Type the answ
 and press Enter, or skip. When time runs out, the quiz shows the answer and
 moves on.
 
-Each new question comes from a random topic, never the same topic twice in a
-row. Within a topic, every question is used before any repeats. Each question
+Each question
 has exactly one answer, mostly a single word, and you must spell it the way the
 blanks show. Case, accents, spaces and punctuation are ignored, for example
 "brasilia" and "portauprince" count. Typos do not, but a guess that is one
@@ -219,7 +231,8 @@ question without it is only asked in English. When a question doesn't work in
 Swedish ("How do you say thank you in Swedish?"), ask something else and add
 `"adapted": true`, so the NPC language model is given the Swedish question
 instead of the English one. Topics are written in English; their Swedish
-names are in `js/i18n.js`. The quiz texts are translated by hand, not by a
+names are in `js/i18n.js`. A topic needs at least 10 questions in a language
+to be drawn for a game (`GOAL * 2` in `js/quiz/quiz.js`). The quiz texts are translated by hand, not by a
 model, because the answers must match the blanks exactly. The Capitals and Countries topics are generated from
 `data/countries.min.json`, which comes from the
 [countries-list](https://www.npmjs.com/package/countries-list) npm package

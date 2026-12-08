@@ -77,7 +77,7 @@ html, body {
 .slot { display: flex; gap: 8px; align-items: center; min-width: 0; min-height: 0; }
 [data-slot="top-left"] { grid-area: top-left; align-self: start; }
 [data-slot="top"] { grid-area: top; justify-content: center; }
-[data-slot="top-right"] { grid-area: top-right; align-self: start; justify-content: flex-end; }
+[data-slot="top-right"] { grid-area: top-right; align-self: start; flex-direction: column; align-items: flex-end; }
 [data-slot="question"] { grid-area: question; justify-content: center; margin-top: clamp(6px, 1.2vh, 14px); }
 [data-slot="center"] { grid-area: center; align-items: stretch; justify-content: center; position: relative; }
 [data-slot="bottom"] { grid-area: bottom; justify-content: center; }
@@ -104,6 +104,39 @@ html, body {
 .segments polygon { fill: var(--bright); opacity: 0.05; }
 .segments polygon.on { opacity: 0.85; }
 .timer.low polygon { fill: var(--bad); }
+
+/* --- Topic panel (top left) and score panel (top right) -------------------------- */
+
+.game-topic {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 7px 11px 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  min-width: 0;
+}
+.game-topic .topic { margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.goal { display: flex; gap: 5px; }
+.goal i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  border: 1px solid var(--line-strong);
+  transition: background 0.3s, border-color 0.3s, box-shadow 0.3s;
+}
+.goal i.on {
+  background: var(--good);
+  border-color: var(--good);
+  box-shadow: 0 0 6px color-mix(in srgb, var(--good) 55%, transparent);
+  animation: goal-pop 0.45s ease-out;
+}
+.score { display: flex; gap: 14px; margin: 0; padding: 0 4px; }
+.score div { display: flex; flex-direction: column; align-items: flex-end; gap: 1px; }
+.score dt { font-size: 0.6em; letter-spacing: 0.1em; text-transform: uppercase; color: var(--faint); }
+.score dd { margin: 0; font-size: 0.85em; color: var(--text); font-variant-numeric: tabular-nums; }
+@keyframes goal-pop { 0% { transform: scale(0.3); } 60% { transform: scale(1.4); } }
 
 /* --- Question bar --------------------------------------------------------------- */
 
@@ -269,9 +302,9 @@ button:focus-visible { outline: 1px solid var(--muted); outline-offset: 2px; }
   .post, .cell.shown { animation: none; }
 }
 
-/* --- Loading screen: the NPCs wake up (js/quiz/loading.js) ---------------------- */
+/* --- Overlays in the middle: the loading screen and the end of a game ------------ */
 
-.loading {
+.overlay {
   position: absolute;
   inset: 0;
   display: flex;
@@ -287,8 +320,8 @@ button:focus-visible { outline: 1px solid var(--muted); outline-offset: 2px; }
   z-index: 3; /* above the replies and the stats panel */
   animation: loading-in 0.4s ease-out;
 }
-.loading[hidden], .loading [hidden] { display: none; }
-.loading h2 { margin: 14px 0 0; font-size: 1.05em; font-weight: 500; color: var(--bright); letter-spacing: 0.01em; }
+.overlay[hidden], .overlay [hidden] { display: none; }
+.overlay h2 { margin: 14px 0 0; font-size: 1.05em; font-weight: 500; color: var(--bright); letter-spacing: 0.01em; }
 .loading:not(.done) h2::after { /* animated … */
   content: "";
   display: inline-block;
@@ -298,9 +331,10 @@ button:focus-visible { outline: 1px solid var(--muted); outline-offset: 2px; }
 }
 .loading-status { margin: 0; color: var(--muted); font-size: 0.85em; font-variant-numeric: tabular-nums; }
 .loading-note { margin: 0; color: var(--faint); font-size: 0.8em; }
-.loading button { margin-top: 14px; padding: 8px 16px; }
+.overlay button { margin-top: 14px; padding: 8px 16px; }
 .loading.done button { visibility: hidden; }
 
+/* The loading screen: the NPCs wake up (js/quiz/loading.js) */
 .loading-faces { display: grid; grid-template-columns: repeat(var(--cols, 2), auto); justify-content: center; gap: clamp(12px, 2.5vh, 24px) clamp(14px, 3vw, 34px); }
 .face { position: relative; margin: 0; display: flex; flex-direction: column; align-items: center; gap: 6px; }
 .face svg { width: clamp(64px, 11vmin, 92px); height: auto; overflow: visible; }
@@ -368,6 +402,21 @@ button:focus-visible { outline: 1px solid var(--muted); outline-offset: 2px; }
   100% { opacity: 0; transform: translate(10px, -26px); }
 }
 @media (prefers-reduced-motion: reduce) {
-  .loading, .face .robot, .face.awake .robot, .face.awake .eye, .loading h2::after { animation: none; }
+  .overlay, .goal i, .face .robot, .face.awake .robot, .face.awake .eye, .loading h2::after { animation: none; }
   .zzz { display: none; }
 }
+
+/* The end of a game (js/quiz/quiz.js) */
+.game-over-topic { margin: 0 0 4px; font-size: 0.72em; letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); }
+.goal.big { gap: 10px; }
+.goal.big i { width: 14px; height: 14px; }
+.game-over:not([hidden]) .goal.big i { animation: goal-pop 0.5s ease-out backwards; }
+.goal.big i:nth-child(2) { animation-delay: 0.08s; }
+.goal.big i:nth-child(3) { animation-delay: 0.16s; }
+.goal.big i:nth-child(4) { animation-delay: 0.24s; }
+.goal.big i:nth-child(5) { animation-delay: 0.32s; }
+.game-over h2 { font-size: 1.35em; font-weight: 600; }
+.game-over-stats { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px 26px; margin: 14px 0 0; max-width: 440px; }
+.game-over-stats div { display: flex; flex-direction: column; gap: 3px; }
+.game-over-stats dt { font-size: 0.66em; letter-spacing: 0.1em; text-transform: uppercase; color: var(--faint); }
+.game-over-stats dd { margin: 0; color: var(--bright); font-variant-numeric: tabular-nums; }

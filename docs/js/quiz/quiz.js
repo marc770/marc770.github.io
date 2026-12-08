@@ -1,6 +1,6 @@
-import { getLang, t, topicName } from '../i18n.js';
+import { decimal, getLang, t, topicName } from '../i18n.js';
 import { createBlanks } from './blanks.js';
-import { createDeck, inLanguage, isClose, isCorrect } from './questions.js';
+import { inLanguage, isClose, isCorrect, shuffle } from './questions.js';
 import { createSegmentDisplay } from './segments.js';
 import { createStats, renderStats } from './stats.js';
 
@@ -8,6 +8,7 @@ const QUESTION_TIME = 60; // seconds per question
 const PAUSE_AFTER = { correct: 1.4, skipped: 2.2, timeout: 2.6 }; // seconds before the next question
 const MAX_POSTS = 60; // older replies are removed (they have faded out by then)
 const NAME_KEY = 'quiz:name';
+const GOAL = 5; // correct answers that win a game
 
 /**
  * The quiz: one question at a time, 60 seconds each. The answer is shown as
@@ -15,6 +16,13 @@ const NAME_KEY = 'quiz:name';
  * are posted to a feed with a timestamp, and every question's result is recorded (see
  * stats.js). Uses the overlay elements in index.html; update(dt) runs 60
  * times a second.
+ *
+ * A game has one topic, drawn at random (not the last game's). It ends at
+ * GOAL correct answers, with a summary and "New topic". The topic panel (top
+ * left) shows the topic and one dot per correct answer; the score panel (top
+ * right) shows wrong guesses and the average time of the correct answers.
+ * Within a game, a question answered correctly does not come back; missed
+ * ones do once the topic runs out.
  *
  * NPCs (see npc.js) chat along with you: wrong guesses, reactions and vague
  * hints. Every post shows who sent it: your name (/name to change it) or the
@@ -33,13 +41,17 @@ export function createQuiz({ questions, npcs = [], commands = {} }) {
     question: $('question'), hint: $('hint'), feed: $('feed'), form: $('answer-form'),
     input: $('answer'), skip: $('skip'),
     stats: $('stats'), statsBody: $('stats-body'), statsClose: $('stats-close'),
+    goal: $('goal'), scoreWrong: $('score-wrong'), scoreAvg: $('score-avg'),
+    over: $('game-over'), overTopic: $('game-over-topic'), overGoal: $('game-over-goal'),
+    overStats: $('game-over-stats'), newGame: $('new-game'),
   };
-  let deck = createDeck(inLanguage(questions, getLang()));
+  let game = null; // { topic, solved: Set of items, right, wrong, missed, seconds, times: [{ s, a }] }
+  let pile = []; // the game's questions still to ask, in the current language
   const display = createSegmentDisplay(el.timer, 2);
   const blanks = createBlanks(el.hint);
   const stats = createStats();
   let current = null;
-  let state = 'asking'; // 'asking' | 'reveal'
+  let state = 'asking'; // 'asking' | 'reveal' | 'over'
   let timeLeft = QUESTION_TIME;
   let pause = 0;
   let tries = 0; // wrong guesses on the current question
@@ -51,7 +63,11 @@ export function createQuiz({ questions, npcs = [], commands = {} }) {
 
   el.form.addEventListener('submit', (e) => {
     e.preventDefault();
-    if (state === 'reveal') return next(); // Enter skips the wait
+    if (state === 'over' && !el.input.value.trim().startsWith('/')) { // Enter: new topic
+      el.input.value = '';
+      return newGame();
+    }
+    if (state === 'reveal') return advance(); // Enter skips the wait
     const guess = el.input.value.trim();
     if (!guess) return el.input.focus();
     el.input.value = '';
@@ -64,6 +80,8 @@ export function createQuiz({ questions, npcs = [], commands = {} }) {
       finish('correct', t('correct', { a: current.a }));
     } else {
       tries++;
+      game.wrong++;
+      showScore();
       const close = isClose(guess, current);
       if (close) closeTries++;
       post(guess, close ? 'close' : 'wrong', me);
@@ -71,9 +89,11 @@ export function createQuiz({ questions, npcs = [], commands = {} }) {
   });
   el.skip.addEventListener('click', () => {
     if (state === 'asking') finish('skipped', t('skipped', { a: current.a }));
-    else next();
+    else if (state === 'reveal') advance();
+    else newGame();
     el.input.focus({ preventScroll: true });
   });
+  el.newGame.addEventListener('click', () => newGame());
   el.statsClose.addEventListener('click', () => showStats(false));
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && !el.stats.hidden) showStats(false);
@@ -113,8 +133,39 @@ export function createQuiz({ questions, npcs = [], commands = {} }) {
     el.input.focus({ preventScroll: true });
   }
 
+  /** A new game: a topic other than the last game's, with enough questions. */
+  function newGame() {
+    const all = inLanguage(questions, getLang());
+    const count = (topic) => all.filter((q) => q.topic === topic).length;
+    const topics = [...new Set(all.map((q) => q.topic))].filter((topic) => count(topic) >= GOAL * 2);
+    const others = topics.filter((topic) => topic !== game?.topic);
+    const list = others.length ? others : topics;
+    game = { topic: list[Math.floor(Math.random() * list.length)], solved: new Set(), right: 0, wrong: 0, missed: 0, seconds: 0, times: [] };
+    pile = [];
+    el.over.hidden = true;
+    showScore();
+    post(t('newGame', { topic: topicName(game.topic), goal: GOAL }), 'system');
+    next();
+  }
+
+  /** The next question of the game's topic; missed questions come back once the others are used. */
+  function draw() {
+    if (!pile.length) {
+      const left = inLanguage(questions, getLang()).filter((q) => q.topic === game.topic && !game.solved.has(q.item));
+      pile = shuffle(left.filter((q) => q.item !== current?.item));
+      if (!pile.length) pile = left; // only the current one is left
+    }
+    return pile.pop();
+  }
+
+  /** After a question: the next one, or the summary when the game is won. */
+  function advance() {
+    if (game.right >= GOAL) gameOver();
+    else next();
+  }
+
   function next() {
-    current = deck.next();
+    current = draw();
     state = 'asking';
     timeLeft = QUESTION_TIME;
     tries = 0;
@@ -140,6 +191,14 @@ export function createQuiz({ questions, npcs = [], commands = {} }) {
     state = 'reveal';
     for (const npc of npcs) npc.stop();
     pause = PAUSE_AFTER[result];
+    const seconds = QUESTION_TIME - timeLeft;
+    game.seconds += seconds;
+    if (result === 'correct') {
+      game.right++;
+      game.solved.add(current.item);
+      game.times.push({ s: seconds, a: current.a });
+    } else game.missed++;
+    showScore();
     stats.record({
       at: Date.now(),
       topic: current.topic,
@@ -197,6 +256,48 @@ export function createQuiz({ questions, npcs = [], commands = {} }) {
     return body;
   }
 
+  /** The topic panel (top left) and the score panel (top right). */
+  function showScore() {
+    el.topic.textContent = topicName(game.topic);
+    if (el.goal.children.length !== GOAL) el.goal.replaceChildren(...Array.from({ length: GOAL }, () => document.createElement('i')));
+    [...el.goal.children].forEach((dot, i) => dot.classList.toggle('on', i < game.right)); // only a new dot pops
+    el.goal.setAttribute('aria-label', t('goalLabel', { n: game.right, goal: GOAL }));
+    el.scoreWrong.textContent = String(game.wrong);
+    el.scoreAvg.textContent = game.times.length ? seconds(average(game.times)) : '–';
+  }
+
+  /** The end of a game: the summary in the middle, "New topic" to go on. */
+  function gameOver() {
+    state = 'over';
+    el.input.readOnly = false; // Enter starts a new game
+    el.skip.textContent = t('newTopic');
+    showGameOver();
+    el.over.hidden = false;
+    el.newGame.focus({ preventScroll: true });
+  }
+
+  function showGameOver() {
+    el.overTopic.textContent = topicName(game.topic);
+    el.overGoal.textContent = t('gameOverGoal', { goal: GOAL });
+    const fastest = game.times.reduce((a, b) => (b.s < a.s ? b : a));
+    const rows = [
+      [t('gameTime'), clockTime(game.seconds)],
+      [t('gameWrong'), String(game.wrong)],
+      [t('gameAvg'), seconds(average(game.times))],
+      [t('gameFastest'), `${seconds(fastest.s)} · ${fastest.a}`],
+    ];
+    if (game.missed) rows.push([t('gameMissed'), String(game.missed)]);
+    el.overStats.replaceChildren(...rows.map(([label, value]) => {
+      const row = document.createElement('div');
+      const dt = document.createElement('dt');
+      const dd = document.createElement('dd');
+      dt.textContent = label;
+      dd.textContent = value;
+      row.append(dt, dd);
+      return row;
+    }));
+  }
+
   let shownSeconds = -1;
   function showTime() {
     const s = Math.ceil(Math.max(0, timeLeft));
@@ -207,15 +308,20 @@ export function createQuiz({ questions, npcs = [], commands = {} }) {
   }
 
   if (npcsOn) post(t('npcsIntro', { names: npcs.map((npc) => npc.label).join(', '), them: npcs.length > 1 ? t('them') : npcs[0].name }), 'system');
-  next();
+  newGame();
 
   return {
     /** Starts a new question in the current language (call after setLang). */
     setLanguage() {
-      deck = createDeck(inLanguage(questions, getLang()));
-      el.skip.textContent = t(state === 'asking' ? 'skip' : 'next');
+      pile = []; // the same topic, in the new language
+      showScore();
       if (!el.stats.hidden) renderStats(el.statsBody, stats.summary());
       post(t('nowInLanguage'), 'system');
+      if (state === 'over') {
+        el.skip.textContent = t('newTopic');
+        return showGameOver();
+      }
+      el.skip.textContent = t('skip');
       next(); // the question that was on screen is dropped, not counted
     },
     /** Posts a system line; set(text) changes it later (for progress). */
@@ -224,7 +330,7 @@ export function createQuiz({ questions, npcs = [], commands = {} }) {
       return { set: (t) => { body.textContent = t; } };
     },
     update(dt) {
-      if (!el.stats.hidden) return; // paused while the stats are shown
+      if (!el.stats.hidden || state === 'over') return; // paused while the stats or the summary are shown
       if (state === 'asking') {
         timeLeft -= dt;
         blanks.update(timeLeft);
@@ -235,7 +341,7 @@ export function createQuiz({ questions, npcs = [], commands = {} }) {
         }
         showTime();
       } else if ((pause -= dt) <= 0) {
-        next();
+        advance();
       }
     },
   };
@@ -253,4 +359,19 @@ function loadName() {
 function clock(d) {
   const p = (n, len = 2) => String(n).padStart(len, '0');
   return `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}:${p(d.getMilliseconds(), 3)}`;
+}
+
+function average(times) {
+  return times.reduce((sum, x) => sum + x.s, 0) / times.length;
+}
+
+/** 12.34 → "12,3 s" (Swedish) or "12.3 s". */
+function seconds(s) {
+  return t('seconds', { n: decimal(s) });
+}
+
+/** 161 → "2:41". */
+function clockTime(total) {
+  const s = Math.round(total);
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 }
