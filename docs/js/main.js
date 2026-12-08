@@ -7,7 +7,7 @@ import { createLoadingScreen } from './quiz/loading.js';
 import { pickCharacters } from './quiz/characters.js';
 import { Npc } from './quiz/npc.js';
 import { createQuiz } from './quiz/quiz.js';
-import { loadTranslator, TRANSLATOR_MB, TRANSLATOR_MODEL } from './quiz/translate.js';
+import { loadTranslator, TRANSLATOR_MB } from './quiz/translate.js';
 
 // Swedish by default; the SWE / ENG buttons switch (see i18n.js).
 applyStatic();
@@ -98,7 +98,8 @@ async function useLlm(arg = '') {
   try {
     model = await chooseModel(arg);
   } catch (error) {
-    return quiz.say(t('llmFailed', { error: error.message }));
+    console.warn('The NPC language model did not load:', error);
+    return quiz.say(t('llmFailed'));
   }
   if (model) loadModels(model);
   else quiz.say(t('llmNoSpace'));
@@ -127,19 +128,17 @@ async function chooseModel(arg) {
 async function loadModels(model) {
   const controller = new AbortController();
   job = controller;
-  const { name, mb } = modelInfo(model);
   const withTranslator = getLang() === 'sv' && !translator;
   const parts = { llm: 0, translator: 0, downloading: null }; // null until the model reports a step
-  const weight = { llm: mb ?? 1000, translator: withTranslator ? TRANSLATOR_MB : 0 };
-  const line = quiz.say(t('llmLoading'));
+  const weight = { llm: modelInfo(model).mb ?? 1000, translator: withTranslator ? TRANSLATOR_MB : 0 };
+  const line = quiz.say(t('llmWaking', { pct: 0 }));
   const show = () => {
     const done = parts.llm * weight.llm + parts.translator * weight.translator;
     const pct = Math.floor((done / (weight.llm + weight.translator)) * 100);
     loading.progress(pct, parts.downloading);
-    const key = parts.downloading === null ? 'llmBusy' : parts.downloading ? 'llmDownloading' : 'llmStarting';
-    line.set(t(key, { model: name, pct }));
+    line.set(t('llmWaking', { pct }));
   };
-  loading.loading(sizeOf(model), () => useLlm('off'));
+  loading.show(npcs.map(({ name, color }) => ({ name, color })));
   const translating = withTranslator
     ? useTranslator(controller.signal, (p) => { parts.translator = p; show(); })
     : null;
@@ -155,16 +154,18 @@ async function loadModels(model) {
       throw controller.signal.reason;
     }
     models.llm = llm;
-    line.set(t('llmReady', { model: name }));
+    loading.finish();
+    line.set(t('llmReady'));
     navigator.storage?.persist?.().catch(() => {}); // ask the browser to keep the model when space runs low
     useTranslator(); // in case the language changed to Swedish meanwhile
   } catch (error) {
     const cancelled = controller.signal.aborted;
     controller.abort(); // stops the translator too
-    line.set(cancelled ? t('llmCancelled') : t('llmFailed', { error: error.message }));
+    loading.close();
+    if (!cancelled) console.warn('The NPC language model did not load:', error);
+    line.set(t(cancelled ? 'llmCancelled' : 'llmFailed'));
   } finally {
     if (job === controller) job = null;
-    loading.close();
   }
 }
 
@@ -179,21 +180,17 @@ async function useTranslator(signal, onProgress) {
   try {
     const translate = await loadTranslator((progress) => {
       if (onProgress) onProgress(progress);
-      else line.set(t('translatorProgress', { model: TRANSLATOR_MODEL, pct: Math.round(progress * 100) }));
+      else line.set(t('translatorProgress', { pct: Math.round(progress * 100) }));
     }, signal);
     translator = translate;
     models.translate = translate;
-    line?.set(t('translatorReady', { model: TRANSLATOR_MODEL }));
+    line?.set(t('translatorReady'));
   } catch (error) {
     translator = null;
-    if (!signal?.aborted) quiz.say(t('translatorFailed', { error: error.message }));
+    if (signal?.aborted) return;
+    console.warn('The Swedish translator did not load:', error);
+    quiz.say(t('translatorFailed'));
   }
-}
-
-/** The model's name and download size (plus the translator's in Swedish), for the loading screen. */
-function sizeOf(model) {
-  const { name, mb } = modelInfo(model);
-  return { name, mb: mb && mb + (getLang() === 'sv' && !translator ? TRANSLATOR_MB : 0) };
 }
 
 /** 'off' after /llm off or Cancel, 'on' after /llm, or null. */

@@ -28,7 +28,7 @@ docs/
   js/quiz/npc.js      the Npc class: when an NPC speaks, its prompt, the no-spoilers check
   js/quiz/characters.js  the NPC cast: one character sheet per NPC
   js/quiz/llm.js      the NPCs' in-browser language model (WebLLM, /llm)
-  js/quiz/loading.js  the language model's loading screen with a progress bar
+  js/quiz/loading.js  the loading screen: the NPCs wake up while the model loads
   js/quiz/translate.js  English → Swedish for the model's NPC lines (Transformers.js)
   js/quiz/questions.js  loads questions, picks random topics, checks answers
   js/quiz/segments.js the seven-segment timer digits (SVG)
@@ -129,16 +129,22 @@ Without WebGPU, the NPCs use scripted lines. Model lines that are empty,
 repeated or off-task are swapped for a scripted line.
 
 The model starts loading as soon as the page opens, with a **loading screen**
-(`js/quiz/loading.js`) and a progress bar; the question waits while it is
-open. The first time, the model is downloaded from Hugging Face (about 1 GB,
-plus the 105 MB translator in Swedish; 0.6B: about 350 MB). WebLLM then keeps
-it in the browser's Cache Storage, so later visits load it from there in a few
-seconds. **Play while it loads** closes the screen (the NPCs use scripted lines
-until the model is ready, and the progress is shown in the feed). **Cancel**
-stops the download, and the model is not loaded on later visits until `/llm`
-(a cancelled download picks up where it stopped). `/llm off` also turns it off
-for good (localStorage `quiz:llm`). `?llm=<model id>` loads another model,
-`?llm=off` skips it.
+(`js/quiz/loading.js`). It shows no technical details: the NPCs of the game
+sleep as small robot faces, a ring in each NPC's colour fills as the model
+loads, and they wake up one by one ("NPC:erna vaknar" … "NPC:erna är vakna!").
+Below are the percentage, on the first visit "Första gången tar det en stund."
+("The first time takes a while."), and **Spela direkt** (Play now), which
+closes the screen while loading goes on (the NPCs use scripted lines until the
+model is ready, and the feed says "NPC:erna vaknar… 42 %"). The question waits
+while the screen is open. With `prefers-reduced-motion`, nothing moves but the
+rings. Errors go to the browser console, not the feed.
+
+The first time, the model is downloaded from Hugging Face (about 1 GB, plus the
+105 MB translator in Swedish; 0.6B: about 350 MB). WebLLM then keeps it in the
+browser's Cache Storage, so later visits load it from there in a few seconds.
+`/llm off` turns the model off for good (localStorage `quiz:llm`), also during
+a download, and `/llm` turns it on again (a stopped download picks up where it
+stopped). `?llm=<model id>` loads another model, `?llm=off` skips it.
 
 **Does it fit?** Before downloading, the page checks the browser's storage
 quota (`navigator.storage.estimate()`). Chrome and Edge give a site a large
@@ -181,9 +187,24 @@ each line is translated by a second small model: Helsinki-NLP's
 105 MB, downloaded together with the language model in Swedish, and runs on
 WebAssembly, so it needs no WebGPU. A line takes 30–150 ms. The no-spoilers
 check runs on the English line and on its translation, against the answer in
-both languages. Short fragments such as names are translated inside a
-sentence ("It is Lindberg."), because on their own the model invents words.
-Until the translator is ready, the NPCs use their scripted Swedish lines.
+both languages. Until the translator is ready, the NPCs use their scripted
+Swedish lines.
+
+The translator needs some help (`translateLine()` in `js/quiz/translate.js`):
+
+- Lines are translated one sentence at a time; whole lines lost short
+  sentences ("Venus. Easy." → "Venus.").
+- The NPCs' catchphrases and labels come from a small phrase list, because the
+  model gets them wrong: "Easy" → "Lätt", "Beep" → "Pip", "Fun fact:" →
+  "Kul fakta:", "Confidence:" → "Säkerhet:" (not "Förtroende"), and leading
+  words such as "Wait, …" → "Vänta, …", which it drops.
+- Short fragments are translated inside a sentence ("It is Lindberg."),
+  because on their own the model invents words ("Sushi? Jag är inte här.").
+  A capitalized word that comes back untranslated is tried in lower case
+  ("Bees" → "bin"), unless that only garbles it, as for names.
+- "?!" is translated as "?" and put back; "2%" becomes "2 %".
+
+Some wrong words remain ("hive" → "havet"), but rarely.
 
 Add questions to `data/questions.json`:
 

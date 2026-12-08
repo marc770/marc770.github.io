@@ -42,22 +42,63 @@ export function loadTranslator(onProgress = () => {}, signal) {
   });
 
   /**
-   * Short fragments ("Lindberg", "13", "Vikings!") are translated inside a
-   * sentence, because on their own the model makes things up ("Lindberg
-   * Ordförande"). Translations much longer than the original are dropped.
+   * Translates a line sentence by sentence, because the model tends to drop
+   * short sentences from a longer line ("Venus. Easy." → "Venus.").
+   * Translations much longer than the original are dropped (an empty
+   * string), and so is the whole line if any sentence fails.
    */
   async function translateLine(text) {
-    const words = text.trim().split(/\s+/);
-    if (words.length <= 3 && !text.trim().endsWith('?')) { // "Is it true?" is a sentence already
-      const core = text.trim().replace(/[.!?…]+$/, '');
-      const end = text.trim().slice(core.length);
-      const match = (await translate(`It is ${core}.`)).match(/^Det är (.+?)\.?$/);
-      if (!match) return text; // names and numbers mostly read the same in Swedish
-      const out = match[1];
-      return (/^\p{Lu}/u.test(core) ? out[0].toUpperCase() + out.slice(1) : out) + end;
+    const out = [];
+    for (const sentence of text.trim().split(/(?<=[.!?…])\s+/)) {
+      const translated = await translateSentence(sentence);
+      if (!translated) return '';
+      out.push(translated);
     }
-    const out = await translate(text);
-    return out.split(/\s+/).length > words.length * 2 + 3 ? '' : out;
+    return out.join(' ').replace(/(\d)\s?%/g, '$1 %'); // "2 %" the Swedish way
+  }
+
+  async function translateSentence(sentence) {
+    const core = sentence.replace(/[.!?…]+$/, '');
+    const end = sentence.slice(core.length);
+    const known = PHRASES[core.toLowerCase()];
+    if (known) return sameCase(core, known) + end;
+    // "Confidence: 12%", "Fun fact: …": the label from PHRASES, the rest translated
+    const labelled = core.match(/^([A-Za-z][A-Za-z ]{0,15}):\s+(.+)$/);
+    if (labelled && PHRASES[labelled[1].toLowerCase()]) {
+      const rest = await translateSentence(labelled[2] + end);
+      return rest && `${sameCase(labelled[1], PHRASES[labelled[1].toLowerCase()])}: ${sameCase(labelled[2], rest)}`;
+    }
+    // "Hmm, is it pollen?": the model drops the "Hmm"
+    const lead = core.match(/^([A-Za-z-]+)[,!]\s+(.+)$/);
+    if (lead && PHRASES[lead[1].toLowerCase()]) {
+      const rest = await translateSentence(lead[2] + end);
+      return rest && `${sameCase(lead[1], PHRASES[lead[1].toLowerCase()])}, ${sameCase(lead[2], rest)}`;
+    }
+    const words = core.split(/\s+/).length;
+    if (words <= 2 || (words === 3 && !end.includes('?'))) return translateFragment(core, end);
+    // "?!" and "…" confuse the model: translate with a plain "?" or "." and put them back
+    const plain = end.includes('?') ? '?' : end.includes('!') ? '!' : '.';
+    const out = (await translate(core + plain)).replace(/^[-–—]\s*/, '').trim();
+    if (!out || out.split(/\s+/).length > words * 2 + 3) return '';
+    return out.replace(/[.!?…]+$/, '') + end;
+  }
+
+  /**
+   * Short fragments ("Lindberg", "Red?", "A bear") are translated inside a
+   * sentence, because on their own the model makes things up ("Lindberg
+   * Ordförande", "Sushi? Jag är inte här."). A capitalized word that comes
+   * back untranslated is tried once more in lower case ("Bees" → "bin"),
+   * unless that only garbles it, as for names ("Michelangelo" → "michellelo").
+   */
+  async function translateFragment(core, end) {
+    const inSentence = async (words) => (await translate(`It is ${words}.`)).match(/^Det är (.+?)\.?$/)?.[1];
+    let out = await inSentence(core);
+    if (!out) return core + end; // names and numbers mostly read the same in Swedish
+    if (out.toLowerCase() === core.toLowerCase() && core !== core.toLowerCase()) {
+      const lower = await inSentence(core.toLowerCase());
+      if (lower && distance(lower.toLowerCase(), core.toLowerCase()) > core.length / 2) out = lower;
+    }
+    return sameCase(core, out) + end;
   }
 
   function translate(text) {
@@ -67,4 +108,37 @@ export function loadTranslator(onProgress = () => {}, signal) {
       worker.postMessage({ type: 'translate', id, text });
     });
   }
+}
+
+/**
+ * The NPCs' catchphrases and labels, which the model translates badly or not
+ * at all ("Confidence" → "Förtroende", "Beep" stays "Beep").
+ */
+const PHRASES = {
+  easy: 'lätt', obviously: 'självklart', clearly: 'uppenbarligen', definitely: 'definitivt',
+  'simple enough': 'enkelt nog', 'trust me': 'lita på mig', 'next question': 'nästa fråga',
+  'too easy': 'för lätt', sure: 'säkert', probably: 'kanske',
+  beep: 'pip', 'beep boop': 'pip pip', boop: 'pip', computing: 'beräknar', 'computing…': 'beräknar…',
+  answer: 'svar', confidence: 'säkerhet', 'fun fact': 'kul fakta',
+  hmm: 'hmm', ooh: 'åh', oh: 'åh', ah: 'ah', aha: 'aha', wait: 'vänta', well: 'tja', 'uh-oh': 'oj', oops: 'hoppsan',
+  'oh no': 'åh nej', yes: 'ja', no: 'nej',
+};
+
+/** `out` with a capital first letter if `like` has one, else a small one. */
+function sameCase(like, out) {
+  const first = /^\p{Lu}/u.test(like) ? out[0].toUpperCase() : out[0].toLowerCase();
+  return first + out.slice(1);
+}
+
+/** Levenshtein distance. */
+function distance(a, b) {
+  let row = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const next = [i];
+    for (let j = 1; j <= b.length; j++) {
+      next[j] = Math.min(row[j] + 1, next[j - 1] + 1, row[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    }
+    row = next;
+  }
+  return row[b.length];
 }

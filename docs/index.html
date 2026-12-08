@@ -48,21 +48,15 @@
           <div id="stats-body"></div>
           <p class="stats-hint" data-i18n="statsHint">Pausat. /reset nollställer statistiken, Esc stänger.</p>
         </section>
-        <!-- Shows the progress of the NPCs' language model while it loads
+        <!-- While the NPCs' language model loads: the NPCs wake up one by one
              (see js/quiz/loading.js). The quiz waits while it is open. -->
         <section class="loading" id="loading" aria-labelledby="loading-title" data-interactive hidden>
+          <div class="loading-faces" id="loading-faces"></div>
           <h2 id="loading-title"></h2>
-          <p class="loading-about" id="loading-about"></p>
-          <div class="loading-track" id="loading-track" role="progressbar" aria-labelledby="loading-title"
-               aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
-            <div class="loading-bar" id="loading-bar"></div>
-          </div>
-          <p class="loading-status" id="loading-status" aria-live="polite"></p>
-          <div class="loading-buttons">
-            <button type="button" class="primary" id="loading-yes"></button>
-            <button type="button" class="secondary" id="loading-no"></button>
-          </div>
-          <p class="loading-hint" data-i18n="loadingHint">Frågan väntar så länge den här rutan är öppen. /llm off stänger av modellen.</p>
+          <p class="loading-status" id="loading-status" role="progressbar" aria-labelledby="loading-title"
+             aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"></p>
+          <p class="loading-note" id="loading-note" hidden></p>
+          <button type="button" class="secondary" id="loading-play"></button>
         </section>
       </div>
       <div class="slot" data-slot="bottom">

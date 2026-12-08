@@ -269,41 +269,105 @@ button:focus-visible { outline: 1px solid var(--muted); outline-offset: 2px; }
   .post, .cell.shown { animation: none; }
 }
 
-/* --- Loading screen for the NPCs' language model (js/quiz/loading.js) ------------ */
+/* --- Loading screen: the NPCs wake up (js/quiz/loading.js) ---------------------- */
 
 .loading {
   position: absolute;
-  top: 50%;
-  left: 50%;
-  transform: translate(-50%, -50%);
-  width: min(100% - 16px, 460px);
-  max-height: 100%;
-  overflow: auto;
-  padding: clamp(16px, 2.4vh, 26px) clamp(16px, 2.2vw, 28px);
-  border: 1px solid var(--line-strong);
-  border-radius: 10px;
-  background: var(--bg);
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  text-align: center;
+  background: color-mix(in srgb, var(--bg) 82%, transparent);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
   white-space: normal;
   z-index: 3; /* above the replies and the stats panel */
+  animation: loading-in 0.4s ease-out;
 }
 .loading[hidden], .loading [hidden] { display: none; }
-.loading h2 { margin: 0 0 10px; font-size: 1.05em; font-weight: 600; color: var(--bright); }
-.loading-about { margin: 0; color: var(--text); line-height: 1.55; }
-.loading-track {
-  height: 6px;
-  margin: 18px 0 8px;
-  border-radius: 3px;
-  background: var(--line);
-  overflow: hidden;
-}
-.loading-bar {
-  width: 0;
-  height: 100%;
-  border-radius: 3px;
-  background: var(--npc);
-  transition: width 0.3s ease-out;
+.loading h2 { margin: 14px 0 0; font-size: 1.05em; font-weight: 500; color: var(--bright); letter-spacing: 0.01em; }
+.loading:not(.done) h2::after { /* animated … */
+  content: "";
+  display: inline-block;
+  width: 1.2em;
+  text-align: left;
+  animation: loading-dots 1.6s steps(4, end) infinite;
 }
 .loading-status { margin: 0; color: var(--muted); font-size: 0.85em; font-variant-numeric: tabular-nums; }
-.loading-buttons { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 18px; }
-.loading-buttons button { padding: 8px 16px; }
-.loading-hint { margin: 14px 0 0; color: var(--faint); font-size: 0.8em; }
+.loading-note { margin: 0; color: var(--faint); font-size: 0.8em; }
+.loading button { margin-top: 14px; padding: 8px 16px; }
+.loading.done button { visibility: hidden; }
+
+.loading-faces { display: grid; grid-template-columns: repeat(var(--cols, 2), auto); justify-content: center; gap: clamp(12px, 2.5vh, 24px) clamp(14px, 3vw, 34px); }
+.face { position: relative; margin: 0; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.face svg { width: clamp(64px, 11vmin, 92px); height: auto; overflow: visible; }
+.face figcaption { font-size: 0.8em; color: var(--faint); transition: color 0.4s; }
+.face.awake figcaption { color: var(--c); }
+
+.face .ring-track { fill: none; stroke: var(--line); stroke-width: 2; }
+.face .ring {
+  fill: none;
+  stroke: var(--c);
+  stroke-width: 2.5;
+  stroke-linecap: round;
+  stroke-dasharray: 100;
+  stroke-dashoffset: 100;
+  transform: rotate(-90deg);
+  transform-origin: 40px 40px;
+  transition: stroke-dashoffset 0.5s ease-out;
+  filter: drop-shadow(0 0 3px color-mix(in srgb, var(--c) 60%, transparent));
+}
+.face .robot { transform-origin: 40px 52px; animation: face-breathe 3.2s ease-in-out infinite var(--delay, 0s); }
+.face .head {
+  fill: color-mix(in srgb, var(--c) 14%, transparent);
+  stroke: color-mix(in srgb, var(--c) 55%, transparent);
+  stroke-width: 2;
+  transition: fill 0.4s, stroke 0.4s;
+}
+.face .antenna, .face .lid, .face .mouth {
+  fill: none;
+  stroke: color-mix(in srgb, var(--c) 55%, transparent);
+  stroke-width: 2;
+  stroke-linecap: round;
+  transition: stroke 0.4s, opacity 0.3s;
+}
+.face .antenna-tip { fill: color-mix(in srgb, var(--c) 40%, transparent); transition: fill 0.4s; }
+.face .eye { fill: var(--c); opacity: 0; transform-box: fill-box; transform-origin: center; }
+
+.face.awake .robot { animation: face-wake 0.6s ease-out; }
+.face.awake .head { fill: color-mix(in srgb, var(--c) 24%, transparent); stroke: var(--c); }
+.face.awake .antenna, .face.awake .mouth { stroke: var(--c); }
+.face.awake .antenna-tip { fill: var(--c); filter: drop-shadow(0 0 4px var(--c)); }
+.face.awake .lid { opacity: 0; }
+.face.awake .eye { opacity: 1; animation: face-blink 3.6s ease-in-out infinite 0.6s; }
+
+.zzz { position: absolute; top: 0; right: -6px; pointer-events: none; font-style: italic; }
+.zzz i {
+  position: absolute;
+  right: 0;
+  font-size: 0.75em;
+  color: color-mix(in srgb, var(--c) 70%, transparent);
+  opacity: 0;
+  animation: zzz 3s ease-in infinite;
+}
+.zzz i:nth-child(2) { animation-delay: 1s; font-size: 0.9em; }
+.zzz i:nth-child(3) { animation-delay: 2s; font-size: 1.05em; }
+.face.awake .zzz { display: none; }
+
+@keyframes loading-in { from { opacity: 0; } }
+@keyframes loading-dots { 0% { content: ""; } 25% { content: "."; } 50% { content: ".."; } 75% { content: "..."; } }
+@keyframes face-breathe { 50% { transform: scale(0.96) translateY(1px); } }
+@keyframes face-wake { 40% { transform: scale(1.12) translateY(-3px); } }
+@keyframes face-blink { 0%, 92%, 100% { transform: scaleY(1); } 95% { transform: scaleY(0.1); } }
+@keyframes zzz {
+  0% { opacity: 0; transform: translate(0, 4px); }
+  20% { opacity: 1; }
+  100% { opacity: 0; transform: translate(10px, -26px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .loading, .face .robot, .face.awake .robot, .face.awake .eye, .loading h2::after { animation: none; }
+  .zzz { display: none; }
+}
