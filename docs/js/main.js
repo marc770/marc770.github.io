@@ -31,7 +31,7 @@ startLoop({
 
 /** A faint dot grid behind the quiz. Draw a game here instead if you like. */
 function drawBackground(ctx, width, height) {
-  ctx.fillStyle = 'rgba(201, 209, 217, 0.08)';
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.035)';
   for (let y = 24; y < height; y += 24) {
     for (let x = 24; x < width; x += 24) ctx.fillRect(x - 1, y - 1, 2, 2);
   }
